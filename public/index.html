@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FDSNWS Data Availability</title>
+  <script>window.__APP_CONFIG__={"fdsnwsDirectBase":"http://172.31.100.205:8080","availabilityPath":"fdsnws/availability/1","stationPath":"fdsnws/station/1"};</script>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Data Availability</h1>
+      <p class="subtitle">FDSNWS 기반 관측소 가용성 조회</p>
+    </header>
+
+    <section class="controls">
+      <div class="time-range">
+        <h2>시간 선택</h2>
+        <label>시작일 <input type="date" id="startDate" /></label>
+        <label>종료일 <input type="date" id="endDate" /></label>
+      </div>
+
+      <div class="station-select">
+        <h2>관측소 선택</h2>
+        <div class="network-load">
+          <label>네트워크 <input type="text" id="networkCode" placeholder="예: IU" autocomplete="off" /></label>
+          <label>관측소명 <input type="text" id="stationCode" placeholder="예: ANMO (선택)" autocomplete="off" /></label>
+          <label>채널명 <input type="text" id="channelCode" placeholder="예: BHZ 또는 BH? (선택)" autocomplete="off" /></label>
+          <button type="button" id="loadExtentBtn">채널 목록 불러오기</button>
+        </div>
+        <div id="extentError" class="error" role="alert"></div>
+        <div class="channel-list-wrap">
+          <p class="hint">네트워크는 필수, 관측소명·채널명은 선택(비우면 전체). 기간 입력 후 "채널 목록 불러오기"를 누르세요.</p>
+          <div id="channelList" class="channel-list"></div>
+          <div class="channel-actions">
+            <button type="button" id="selectAllBtn">전체 선택</button>
+            <button type="button" id="deselectAllBtn">전체 해제</button>
+          </div>
+        </div>
+        <button type="button" id="queryBtn" class="primary" disabled>가용성 조회</button>
+      </div>
+    </section>
+
+    <div id="mainError" class="error" role="alert"></div>
+    <div id="loadingIndicator" class="loading" aria-live="polite"></div>
+
+    <section class="results">
+      <div id="paginationControls" class="pagination-controls" style="display: none;">
+        <span id="paginationLabel" class="pagination-label">채널 1–20 / 전체 85</span>
+        <div class="pagination-buttons">
+          <button type="button" id="prevPageBtn" class="pagination-btn">이전</button>
+          <button type="button" id="nextPageBtn" class="pagination-btn">다음</button>
+        </div>
+      </div>
+      <h2>가용성 차트</h2>
+      <div id="chartContainer" class="chart-container"></div>
+
+      <h2>최종 데이터 수신율</h2>
+      <div id="finalAvailabilityTable" class="final-availability-container"></div>
+    </section>
+  </div>
+
+  <script src="js/core/errors.js"></script>
+  <script src="js/core/escape.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/chart.js"></script>
+  <script src="js/summary.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
