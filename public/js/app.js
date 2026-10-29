@@ -41,10 +41,17 @@
     return new Date(ymd + 'T00:00:00Z').getTime();
   }
 
+  function defaultRangeDays() {
+    const n = Number(
+      typeof window !== 'undefined' && window.__APP_CONFIG__ && window.__APP_CONFIG__.defaultRangeDays
+    );
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 7;
+  }
+
   function setDefaultDates() {
     const end = new Date();
     const start = new Date(end);
-    start.setDate(start.getDate() - 7);
+    start.setDate(start.getDate() - defaultRangeDays());
     startEl.value = toLocalYmd(start);
     endEl.value = toLocalYmd(end);
     AppState.setDateRange(startEl.value, endEl.value);

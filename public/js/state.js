@@ -1,5 +1,6 @@
 /**
  * 앱 상태: 선택된 기간, extent 결과, 쿼리 결과, 페이징, 진행중(inFlight)
+ * pageSize 는 .env PAGE_SIZE → window.__APP_CONFIG__.pageSize
  */
 const AppState = {
   startDate: '',
@@ -9,7 +10,12 @@ const AppState = {
   loading: false,
   error: null,
   inFlight: false,
-  pageSize: 20,
+  pageSize: (function () {
+    const n = Number(
+      typeof window !== 'undefined' && window.__APP_CONFIG__ && window.__APP_CONFIG__.pageSize
+    );
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 20;
+  })(),
   currentPage: 1,
   totalChannelCount: 0,
 

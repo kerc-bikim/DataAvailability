@@ -158,6 +158,22 @@
     return (intervals || []).reduce((sum, [a, b]) => sum + Math.max(0, b - a), 0);
   }
 
+  /**
+   * 수신율(%) 소수점 3자리에서 반올림 → 2자리 값
+   * 예: 98.125 → 98.13, 98.124 → 98.12
+   */
+  function roundRatePercent(rate) {
+    if (rate == null || !Number.isFinite(rate)) return null;
+    return Math.round((Number(rate) + Number.EPSILON) * 100) / 100;
+  }
+
+  /** 표시용 문자열 (항상 소수점 2자리) */
+  function formatRatePercent(rate) {
+    const rounded = roundRatePercent(rate);
+    if (rounded == null) return '—';
+    return rounded.toFixed(2);
+  }
+
   /** FDSN 빈 location: '' 과 '--' 동일, '00' 등은 별도 코드 */
   function normalizeLocation(loc) {
     const raw = loc == null ? '' : String(loc).trim();
@@ -187,6 +203,8 @@
     availableInsideEpochs,
     gapsInsideEpochs,
     totalMs,
+    roundRatePercent,
+    formatRatePercent,
     normalizeLocation,
     locationLabel,
     nslcLabel,

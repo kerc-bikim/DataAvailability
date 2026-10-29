@@ -1,0 +1,1042 @@
+{
+  "groups": [
+    {
+      "id": "kg1",
+      "name": "KG1그룹",
+      "members": [
+        {
+          "network": "KG",
+          "station": "AJD",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "BBK",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "CGD",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "GRE",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "HAK",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "KJM",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "MAK",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "PCH",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "WID",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "YIN",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "YPD",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "BOG",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "BRN",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "BRS",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "CGU",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "CRB",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "DUC",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "GCN",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "GHR",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "IBA",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "JUC",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "OJR",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "PKNU",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "SIG",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "UNI",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "WDL",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "YSUK",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "YSUM",
+          "location": "--",
+          "channel": "HGZ"
+        },
+        {
+          "network": "KG",
+          "station": "BGD",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "CHNB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "CHS",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "DOKDO",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "GKP2",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "GSU",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "HCH",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "HDB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "HKU",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "HSB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "HWSB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "JJB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "JRB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "JSB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KIP",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KMC",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KNUC",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KNUD",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KSA",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "MGB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "MKL",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "MRD",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "MUN",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "NPR",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "POHB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "POSB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "SND",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "SNU",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "TJN",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YKB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YSB",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "DES",
+          "location": "--",
+          "channel": "ELZ"
+        },
+        {
+          "network": "KG",
+          "station": "DKJ2",
+          "location": "--",
+          "channel": "HHZ"
+        }
+      ]
+    },
+    {
+      "id": "infrasound",
+      "name": "Infrasound 그룹",
+      "members": [
+        {
+          "network": "KG",
+          "station": "BRD00",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD02",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD03",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "BRD06",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD10",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD11",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "BRD13",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD14",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD20",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD21",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "BRD22",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD24",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD30",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD31",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "BRD32",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD33",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD36",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD40",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD41",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "BRD42",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "BRD44",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YPD00",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YPD10",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YPD20",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YPD21",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YPD30",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YPD31",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YPD40",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN00",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN01",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "CHN03",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN04",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN05",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN10",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN11",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "CHN12",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN14",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN20",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN21",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "CHN22",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN24",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN30",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN31",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "CHN32",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "CHN34",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG00",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG01",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KSG02",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG04",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG10",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG11",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KSG12",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG14",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG20",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG21",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KSG23",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG24",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG25",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG30",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG31",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KSG32",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "KSG34",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "TJI10",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "TJI11",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "TJI12",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "TJI13",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG00",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG01",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YAG02",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG03",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG0L",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG10",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG11",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YAG12",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG13",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG20",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG22",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG23",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG30",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG31",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YAG32",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG33",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG40",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG41",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YAG42",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG43",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG50",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG51",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "YAG52",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "YAG53",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "ULD00",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "ULD01",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "ULD10",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "ULD11",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "ULD20",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "ULD21",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "ULD30",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "ULD31",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "ULD32",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "ULD33",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "ULD40",
+          "location": "--",
+          "channel": "BDF"
+        },
+        {
+          "network": "KG",
+          "station": "ULD41",
+          "location": "--",
+          "channel": "BHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KMP00",
+          "location": "--",
+          "channel": "HHZ"
+        },
+        {
+          "network": "KG",
+          "station": "KMP01",
+          "location": "--",
+          "channel": "HDF"
+        },
+        {
+          "network": "KG",
+          "station": "KMP02",
+          "location": "--",
+          "channel": "HDF"
+        },
+        {
+          "network": "KG",
+          "station": "KMP04",
+          "location": "--",
+          "channel": "HDF"
+        },
+        {
+          "network": "KG",
+          "station": "KMP06",
+          "location": "--",
+          "channel": "HDF"
+        },
+        {
+          "network": "KG",
+          "station": "KMP11",
+          "location": "--",
+          "channel": "HDF"
+        },
+        {
+          "network": "KG",
+          "station": "KMP12",
+          "location": "--",
+          "channel": "HDF"
+        },
+        {
+          "network": "KG",
+          "station": "KMP13",
+          "location": "--",
+          "channel": "HDF"
+        }
+      ]
+    }
+  ]
+}

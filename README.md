@@ -28,6 +28,7 @@ SeisComP FDSNWS availability API로 네트워크·스테이션·채널을 선택
 | `public/vendor/`  | 자체 호스팅 프런트엔드 라이브러리 (예: `apexcharts.min.js`). `npm install` 시 자동 복사      |
 | `server/`         | HTTP 서버·프록시 (`index.js` 진입점, `config.js`, `logger.js`, `http-server.js`) |
 | `scripts/`        | 운영 스크립트 (`copy-vendor.js` — node_modules → public/vendor 복사)             |
+| `data/`           | 공유 설정 (`station-groups.json` — 사용자 정의 채널 그룹)                            |
 | `logs/`           | 실행 시 생성되는 로그 파일 (`error.log`, `combined.log`)                            |
 | `Dockerfile`      | 프로덕션 이미지 (`node:22-alpine`, 비루트 `sc` 사용자, 작업 디렉터리 `/home/sc/DA`) |
 | `docker-compose.yml` | 포트 `3000` 게시, `.env` 선택 로드, 로그 볼륨                                   |
@@ -70,11 +71,23 @@ SeisComP FDSNWS availability API로 네트워크·스테이션·채널을 선택
 - `PORT`, `HOST` — 바인드 주소
 - `FDSNWS_TARGET` — 프록시 업스트림 베이스 URL
 - `FDSNWS_AVAILABILITY_PATH`, `FDSNWS_STATION_PATH` — 서비스 경로
+- `AVAILABILITY_MERGE` — availability query `merge` 값 (예: `quality,samplerate,overlap`, 빈 값이면 미전송)
+- `STATION_NODATA` — Station API `nodata` (`204` 또는 `404`)
+- `DEFAULT_RANGE_DAYS` — UI 기본 조회 일수
+- `PAGE_SIZE` — 채널 페이지당 개수
+- `PROXY_TIMEOUT_MS` — 업스트림 프록시 타임아웃
+- `STATION_GROUPS_PATH` — 채널 그룹 정의 JSON 경로 (기본 `data/station-groups.json`, 그룹 설정 탭에서 추가·수정·삭제)
 - `LOG_LEVEL`, `LOG_DIR` — 로깅
 - `CORS_ORIGIN` — 운영에서는 구체 출처 권장 (`*`는 개발용)
 - `SECURITY_HEADERS_ENABLED` — CSP 등 보안 헤더
 
 서버가 `index.html`을 제공할 때 `window.__APP_CONFIG__`를 `.env` 값으로 덮어씁니다.
+
+## 탭 기능
+
+- **가용성 조회** — 기존 SCNL·기간 차트/요약
+- **분기 수신율** — 연·분기 선택 후 그룹별 월/분기 수신율·그룹 평균
+- **그룹 설정** — 그룹 추가·이름 수정·삭제, Station API로 채널을 검색해 그룹에 등록 (`GET`/`PUT /api/station-groups`)
 
 ## 에러 응답 형식
 

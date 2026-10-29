@@ -11,6 +11,9 @@ const crypto = require('crypto');
 const config = require('./config');
 const logger = require('./logger');
 const { sendJsonError } = require('./http-errors');
+const stationGroups = require('./station-groups');
+
+const MAX_GROUPS_BODY = 512 * 1024;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -110,6 +113,10 @@ function injectAppConfig(html, nonce) {
     fdsnwsDirectBase: config.fdsnwsTarget,
     availabilityPath: config.availabilityPath,
     stationPath: config.stationPath,
+    availabilityMerge: config.availabilityMerge,
+    stationNodata: config.stationNodata,
+    defaultRangeDays: config.defaultRangeDays,
+    pageSize: config.pageSize,
   };
   const nonceAttr = nonce ? ` nonce="${nonce}"` : '';
   const script = `<script${nonceAttr} data-app-config>window.__APP_CONFIG__=${JSON.stringify(payload)};</script>`;
@@ -186,21 +193,112 @@ function serveStatic(req, res, pathname) {
   });
 }
 
-function handleCorsPreflight(req, res) {
+function handleCorsPreflight(req, res, allowPut = false) {
   const reqMethod = req.headers['access-control-request-method'] || 'GET';
   const reqHeaders = req.headers['access-control-request-headers'] || '';
+  const methods = allowPut ? 'GET, HEAD, PUT, OPTIONS' : 'GET, HEAD, OPTIONS';
   const headers = corsHeadersFor(req, {
-    'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+    'Access-Control-Allow-Methods': methods,
     'Access-Control-Allow-Headers': reqHeaders || 'Content-Type',
     'Access-Control-Max-Age': '600',
     'Content-Length': '0',
   });
-  if (reqMethod !== 'GET' && reqMethod !== 'HEAD' && reqMethod !== 'OPTIONS') {
-    sendJsonError(res, 405, '프록시는 GET/HEAD만 허용됩니다.', 'METHOD_NOT_ALLOWED');
+  const allowed = allowPut
+    ? ['GET', 'HEAD', 'PUT', 'OPTIONS']
+    : ['GET', 'HEAD', 'OPTIONS'];
+  if (!allowed.includes(String(reqMethod).toUpperCase())) {
+    sendJsonError(res, 405, '허용되지 않은 메서드입니다.', 'METHOD_NOT_ALLOWED');
     return;
   }
   res.writeHead(204, headers);
   res.end();
+}
+
+function readRequestBody(req, limitBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limitBytes) {
+        reject(Object.assign(new Error('본문이 너무 큽니다.'), { code: 'BODY_TOO_LARGE' }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+async function handleStationGroups(req, res) {
+  if (req.method === 'OPTIONS') {
+    handleCorsPreflight(req, res, true);
+    return;
+  }
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    try {
+      const doc = stationGroups.readGroupsSync();
+      if (req.method === 'HEAD') {
+        const body = JSON.stringify(doc);
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Length': Buffer.byteLength(body),
+          ...securityHeaders(),
+          ...corsHeadersFor(req),
+        });
+        res.end();
+        return;
+      }
+      const headers = corsHeadersFor(req, securityHeaders());
+      const body = JSON.stringify(doc);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        ...headers,
+      });
+      res.end(body);
+    } catch (e) {
+      logger.error('station-groups read failed', { err: e.message });
+      sendJsonError(res, 500, '그룹 설정을 읽지 못했습니다.', 'GROUPS_READ_ERROR');
+    }
+    return;
+  }
+  if (req.method === 'PUT') {
+    try {
+      const text = await readRequestBody(req, MAX_GROUPS_BODY);
+      let parsed;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        sendJsonError(res, 400, 'JSON 본문이 올바르지 않습니다.', 'INVALID_JSON');
+        return;
+      }
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.groups)) {
+        sendJsonError(res, 400, 'groups 배열이 필요합니다.', 'INVALID_PAYLOAD');
+        return;
+      }
+      const saved = stationGroups.writeGroupsSync(parsed);
+      const body = JSON.stringify(saved);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        ...securityHeaders(),
+        ...corsHeadersFor(req),
+      });
+      res.end(body);
+    } catch (e) {
+      if (e && e.code === 'BODY_TOO_LARGE') {
+        sendJsonError(res, 413, '요청 본문이 너무 큽니다.', 'BODY_TOO_LARGE');
+        return;
+      }
+      logger.error('station-groups write failed', { err: e.message });
+      sendJsonError(res, 500, '그룹 설정을 저장하지 못했습니다.', 'GROUPS_WRITE_ERROR');
+    }
+    return;
+  }
+  sendJsonError(res, 405, 'GET/PUT만 허용됩니다.', 'METHOD_NOT_ALLOWED');
 }
 
 function proxyRequest(req, res, pathname, search) {
@@ -278,7 +376,7 @@ function proxyRequest(req, res, pathname, search) {
     }
   });
 
-  proxyReq.setTimeout(120000, () => {
+  proxyReq.setTimeout(config.proxyTimeoutMs, () => {
     proxyReq.destroy();
     if (!res.headersSent) {
       sendJsonError(res, 504, '업스트림 응답 시간이 초과되었습니다.', 'PROXY_TIMEOUT');
@@ -337,6 +435,10 @@ function createServer() {
       } else {
         sendJsonError(res, 405, 'GET/HEAD만 허용됩니다.', 'METHOD_NOT_ALLOWED');
       }
+      return;
+    }
+    if (pathname === '/api/station-groups') {
+      handleStationGroups(req, res);
       return;
     }
     if (pathname === '/api' || pathname.startsWith('/api/')) {

@@ -13,6 +13,11 @@ function parseBool(v, defaultValue = true) {
   return defaultValue;
 }
 
+function parsePositiveInt(v, fallback) {
+  const n = Number.parseInt(v, 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 function stripTrailingSlash(u) {
   return String(u || '').replace(/\/+$/, '');
 }
@@ -26,14 +31,30 @@ try {
   throw new Error('FDSNWS_TARGET must be a valid absolute URL (e.g. http://host:8080)');
 }
 
+const stationNodata = (() => {
+  const n = Number.parseInt(process.env.STATION_NODATA || '204', 10);
+  return n === 204 || n === 404 ? n : 204;
+})();
+
+const availabilityMerge =
+  process.env.AVAILABILITY_MERGE != null
+    ? String(process.env.AVAILABILITY_MERGE).trim()
+    : 'quality,samplerate,overlap';
+
 const config = {
-  port: Number.parseInt(process.env.PORT || '3000', 10) || 3000,
+  port: parsePositiveInt(process.env.PORT, 3000),
   host: process.env.HOST || '0.0.0.0',
   nodeEnv: process.env.NODE_ENV || 'development',
   fdsnwsTarget,
   fdsnwsOrigin,
   availabilityPath: (process.env.FDSNWS_AVAILABILITY_PATH || 'fdsnws/availability/1').replace(/^\//, ''),
   stationPath: (process.env.FDSNWS_STATION_PATH || 'fdsnws/station/1').replace(/^\//, ''),
+  availabilityMerge,
+  stationNodata,
+  defaultRangeDays: parsePositiveInt(process.env.DEFAULT_RANGE_DAYS, 7),
+  pageSize: parsePositiveInt(process.env.PAGE_SIZE, 20),
+  proxyTimeoutMs: parsePositiveInt(process.env.PROXY_TIMEOUT_MS, 120000),
+  stationGroupsPath: (process.env.STATION_GROUPS_PATH || 'data/station-groups.json').replace(/^[\\/]+/, ''),
   logLevel: process.env.LOG_LEVEL || 'info',
   logDir: process.env.LOG_DIR || 'logs',
   corsOrigin: process.env.CORS_ORIGIN != null && process.env.CORS_ORIGIN !== '' ? process.env.CORS_ORIGIN : '*',

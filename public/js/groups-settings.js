@@ -1,0 +1,445 @@
+/**
+ * 그룹 설정 탭: 그룹 추가/이름수정/삭제 + Station 검색으로 채널 멤버 관리
+ */
+(function () {
+  const networkEl = document.getElementById('settingsNetwork');
+  const stationEl = document.getElementById('settingsStation');
+  const channelEl = document.getElementById('settingsChannel');
+  const searchBtn = document.getElementById('settingsSearchBtn');
+  const searchListEl = document.getElementById('settingsSearchList');
+  const searchErrorEl = document.getElementById('settingsSearchError');
+  const selectAllBtn = document.getElementById('settingsSelectAllBtn');
+  const deselectAllBtn = document.getElementById('settingsDeselectAllBtn');
+  const targetGroupEl = document.getElementById('settingsTargetGroup');
+  const addSelectedBtn = document.getElementById('settingsAddSelectedBtn');
+  const addGroupBtn = document.getElementById('settingsAddGroupBtn');
+  const saveBtn = document.getElementById('settingsSaveBtn');
+  const reloadBtn = document.getElementById('settingsReloadBtn');
+  const editorListEl = document.getElementById('groupsEditorList');
+  const errorEl = document.getElementById('settingsError');
+  const statusEl = document.getElementById('settingsStatus');
+
+  if (!searchBtn || !saveBtn || !editorListEl) return;
+
+  /** @type {{ groups: Array<{id:string,name:string,members:Array}> }} */
+  let draft = { groups: [] };
+  let dirty = false;
+  let inFlight = false;
+
+  function showError(el, err) {
+    if (!el) return;
+    if (err == null || err === '') {
+      el.textContent = '';
+      el.classList.remove('visible');
+      return;
+    }
+    const e = err instanceof AppError ? err : AppError.fromUnknown(err, '오류가 발생했습니다.');
+    el.textContent = e.message || '';
+    el.classList.toggle('visible', !!e.message);
+  }
+
+  function setStatus(msg) {
+    if (statusEl) statusEl.textContent = msg || '';
+  }
+
+  function memberKey(m) {
+    return [m.network, m.station, AvailTime.locationLabel(m.location), m.channel].join('|');
+  }
+
+  function getGroup(id) {
+    return (draft.groups || []).find((g) => g.id === id);
+  }
+
+  function newGroupId() {
+    return `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function ensureDraftShape(doc) {
+    const groups = Array.isArray(doc && doc.groups) ? doc.groups : [];
+    draft = {
+      groups: groups.map((g) => ({
+        id: String(g.id || newGroupId()),
+        name: String(g.name || g.id || '새 그룹').trim() || '새 그룹',
+        members: Array.isArray(g.members)
+          ? g.members.map((m) => ({
+              network: m.network,
+              station: m.station,
+              location: AvailTime.locationLabel(m.location),
+              channel: m.channel,
+            }))
+          : [],
+      })),
+    };
+  }
+
+  function refreshTargetGroupSelect(preferredId) {
+    if (!targetGroupEl) return;
+    const prev = preferredId || targetGroupEl.value;
+    targetGroupEl.innerHTML = '';
+    if (!draft.groups.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '(그룹 없음 — 먼저 그룹을 추가하세요)';
+      targetGroupEl.appendChild(opt);
+      targetGroupEl.disabled = true;
+      return;
+    }
+    targetGroupEl.disabled = false;
+    draft.groups.forEach((g) => {
+      const opt = document.createElement('option');
+      opt.value = g.id;
+      opt.textContent = g.name;
+      targetGroupEl.appendChild(opt);
+    });
+    if (prev && draft.groups.some((g) => g.id === prev)) {
+      targetGroupEl.value = prev;
+    } else {
+      targetGroupEl.value = draft.groups[0].id;
+    }
+  }
+
+  function renderMembersInto(wrap, group) {
+    const members = group.members || [];
+    if (members.length === 0) {
+      wrap.innerHTML = '<p class="no-data">등록된 채널이 없습니다. 위에서 검색해 추가하세요.</p>';
+      return;
+    }
+    const rows = members
+      .map((m, i) => {
+        const label = AvailTime.nslcLabel(m.network, m.station, m.location, m.channel);
+        return (
+          '<tr>' +
+          `<td>${DomEscape.escapeHtml(label)}</td>` +
+          `<td><button type="button" data-action="remove-member" data-group="${DomEscape.escapeAttr(group.id)}" data-index="${i}" class="remove-member-btn">삭제</button></td>` +
+          '</tr>'
+        );
+      })
+      .join('');
+    wrap.innerHTML =
+      '<table class="summary-table"><thead><tr><th>채널 (NET.STA.LOC.CHA)</th><th></th></tr></thead><tbody>' +
+      rows +
+      '</tbody></table>';
+  }
+
+  function renderAllGroups() {
+    editorListEl.innerHTML = '';
+    if (!draft.groups.length) {
+      editorListEl.innerHTML =
+        '<p class="no-data">등록된 그룹이 없습니다. 「그룹 추가」로 새 그룹을 만드세요.</p>';
+      refreshTargetGroupSelect();
+      return;
+    }
+
+    draft.groups.forEach((group) => {
+      const card = document.createElement('div');
+      card.className = 'group-editor-card';
+      card.dataset.groupId = group.id;
+
+      const header = document.createElement('div');
+      header.className = 'group-editor-header';
+
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.className = 'group-name-input';
+      nameInput.value = group.name;
+      nameInput.maxLength = 80;
+      nameInput.setAttribute('aria-label', '그룹 이름');
+      nameInput.dataset.groupId = group.id;
+      nameInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          nameInput.blur();
+        }
+      });
+      nameInput.addEventListener('change', () => {
+        const g = getGroup(group.id);
+        if (!g) return;
+        const next = (nameInput.value || '').trim().slice(0, 80);
+        if (!next) {
+          nameInput.value = g.name;
+          showError(errorEl, new AppError('그룹 이름은 비울 수 없습니다.', { status: 400, code: 'VALIDATION' }));
+          return;
+        }
+        nameInput.value = next;
+        g.name = next;
+        dirty = true;
+        refreshTargetGroupSelect(g.id);
+        setStatus('그룹 이름을 수정했습니다. 저장을 눌러 반영하세요.');
+      });
+
+      const count = document.createElement('span');
+      count.className = 'member-count';
+      count.textContent = `${(group.members || []).length}개 채널`;
+
+      const actions = document.createElement('div');
+      actions.className = 'group-card-actions';
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'danger-btn';
+      delBtn.textContent = '그룹 삭제';
+      delBtn.dataset.action = 'delete-group';
+      delBtn.dataset.group = group.id;
+
+      actions.appendChild(delBtn);
+
+      header.appendChild(nameInput);
+      header.appendChild(count);
+      header.appendChild(actions);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'group-member-table-wrap';
+      renderMembersInto(wrap, group);
+
+      card.appendChild(header);
+      card.appendChild(wrap);
+      editorListEl.appendChild(card);
+    });
+
+    refreshTargetGroupSelect();
+  }
+
+  const MAX_GROUPS = 50;
+
+  function addGroup() {
+    if (draft.groups.length >= MAX_GROUPS) {
+      showError(errorEl, new AppError(`그룹은 최대 ${MAX_GROUPS}개까지 만들 수 있습니다.`, { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    const name = window.prompt('새 그룹 이름을 입력하세요.', `새 그룹 ${(draft.groups.length || 0) + 1}`);
+    if (name == null) return;
+    const trimmed = String(name).trim().slice(0, 80);
+    if (!trimmed) {
+      showError(errorEl, new AppError('그룹 이름을 입력하세요.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    const id = newGroupId();
+    draft.groups.push({ id, name: trimmed, members: [] });
+    dirty = true;
+    showError(errorEl, null);
+    renderAllGroups();
+    refreshTargetGroupSelect(id);
+    setStatus(`「${trimmed}」 그룹을 추가했습니다. 저장을 눌러 반영하세요.`);
+  }
+
+  function deleteGroup(groupId) {
+    const g = getGroup(groupId);
+    if (!g) return;
+    if (!window.confirm(`「${g.name}」 그룹을 삭제할까요? (채널 목록도 함께 삭제됩니다)`)) return;
+    draft.groups = draft.groups.filter((x) => x.id !== groupId);
+    dirty = true;
+    renderAllGroups();
+    setStatus(`「${g.name}」 그룹을 삭제했습니다. 저장을 눌러 반영하세요.`);
+  }
+
+  async function reloadFromServer() {
+    showError(errorEl, null);
+    setStatus('불러오는 중…');
+    try {
+      const doc = await GroupsAPI.load();
+      ensureDraftShape(doc);
+      dirty = false;
+      renderAllGroups();
+      setStatus('서버에서 그룹 설정을 불러왔습니다.');
+    } catch (e) {
+      showError(errorEl, e);
+      setStatus('');
+    }
+  }
+
+  async function searchChannels() {
+    if (inFlight) return;
+    const network = (networkEl.value || '').trim();
+    if (!network) {
+      showError(searchErrorEl, new AppError('네트워크 코드를 입력하세요.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    showError(searchErrorEl, null);
+    inFlight = true;
+    searchBtn.disabled = true;
+    searchListEl.innerHTML = '<p class="hint">검색 중…</p>';
+    try {
+      const params = { network };
+      const station = (stationEl.value || '').trim();
+      const channel = (channelEl.value || '').trim();
+      if (station) params.station = station;
+      if (channel) params.channel = channel;
+      const xml = await FDSNWS.station(params);
+      const channels = FDSNWS.parseStationXML(xml);
+      const seen = new Set();
+      const unique = [];
+      for (const c of channels) {
+        const key = memberKey(c);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push({
+          network: c.network,
+          station: c.station,
+          location: AvailTime.locationLabel(c.location),
+          channel: c.channel,
+        });
+      }
+      if (unique.length === 0) {
+        searchListEl.innerHTML = '<p class="no-data">검색된 채널이 없습니다.</p>';
+        return;
+      }
+      searchListEl.innerHTML = '';
+      unique.forEach((d, i) => {
+        const id = 'settings-ch-' + i;
+        const label = AvailTime.nslcLabel(d.network, d.station, d.location, d.channel);
+        const div = document.createElement('div');
+        div.className = 'channel-item';
+        div.innerHTML =
+          `<input type="checkbox" id="${id}" data-network="${DomEscape.escapeAttr(d.network)}" data-station="${DomEscape.escapeAttr(d.station)}" data-location="${DomEscape.escapeAttr(d.location)}" data-channel="${DomEscape.escapeAttr(d.channel)}" />` +
+          `<label for="${id}">${DomEscape.escapeHtml(label)}</label>`;
+        searchListEl.appendChild(div);
+      });
+    } catch (e) {
+      searchListEl.innerHTML = '';
+      showError(searchErrorEl, e);
+    } finally {
+      inFlight = false;
+      searchBtn.disabled = false;
+    }
+  }
+
+  function setAllSearchChecked(checked) {
+    if (!searchListEl) return;
+    searchListEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      cb.checked = !!checked;
+    });
+  }
+
+  function addSelected() {
+    const groupId = targetGroupEl.value;
+    const group = getGroup(groupId);
+    if (!group) {
+      showError(errorEl, new AppError('추가할 그룹이 없습니다. 먼저 그룹을 추가하세요.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    const checks = searchListEl.querySelectorAll('input[type="checkbox"]:checked');
+    if (checks.length === 0) {
+      showError(errorEl, new AppError('추가할 채널을 선택하세요.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    showError(errorEl, null);
+    const seen = new Set(group.members.map(memberKey));
+    let added = 0;
+    checks.forEach((cb) => {
+      const m = {
+        network: cb.dataset.network || '',
+        station: cb.dataset.station || '',
+        location: AvailTime.locationLabel(cb.dataset.location),
+        channel: cb.dataset.channel || '',
+      };
+      const k = memberKey(m);
+      if (seen.has(k)) return;
+      seen.add(k);
+      group.members.push(m);
+      added += 1;
+    });
+    dirty = true;
+    renderAllGroups();
+    refreshTargetGroupSelect(groupId);
+    setStatus(added > 0 ? `${added}개 채널을 추가했습니다. 저장을 눌러 반영하세요.` : '이미 등록된 채널만 선택되었습니다.');
+  }
+
+  function removeMember(groupId, index) {
+    const group = getGroup(groupId);
+    if (!group) return;
+    group.members.splice(index, 1);
+    dirty = true;
+    renderAllGroups();
+    refreshTargetGroupSelect(groupId);
+    setStatus('채널을 삭제했습니다. 저장을 눌러 반영하세요.');
+  }
+
+  async function save() {
+    if (inFlight) return;
+    if (!draft.groups.length) {
+      if (!window.confirm('그룹이 하나도 없습니다. 빈 목록으로 저장할까요?')) return;
+    }
+    for (const g of draft.groups) {
+      if (!(g.name || '').trim()) {
+        showError(errorEl, new AppError('이름이 비어 있는 그룹이 있습니다.', { status: 400, code: 'VALIDATION' }));
+        return;
+      }
+    }
+    showError(errorEl, null);
+    inFlight = true;
+    saveBtn.disabled = true;
+    setStatus('저장 중…');
+    try {
+      const saved = await GroupsAPI.save(draft);
+      ensureDraftShape(saved);
+      dirty = false;
+      renderAllGroups();
+      setStatus('그룹 설정을 저장했습니다.');
+      window.dispatchEvent(new CustomEvent('app:groups-saved', { detail: saved }));
+      window.alert('저장되었습니다.');
+    } catch (e) {
+      showError(errorEl, e);
+      setStatus('');
+    } finally {
+      inFlight = false;
+      saveBtn.disabled = false;
+    }
+  }
+
+  function isDirty() {
+    return !!dirty;
+  }
+
+  function confirmDiscardIfDirty(message) {
+    if (!dirty) return true;
+    return window.confirm(
+      message || '저장하지 않은 그룹 설정 변경이 있습니다. 이동하면 변경 내용이 사라집니다. 계속할까요?'
+    );
+  }
+
+  editorListEl.addEventListener('click', (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-action]') : null;
+    if (!btn) return;
+    const action = btn.getAttribute('data-action');
+    const groupId = btn.getAttribute('data-group');
+    if (action === 'delete-group' && groupId) {
+      deleteGroup(groupId);
+      return;
+    }
+    if (action === 'remove-member' && groupId) {
+      const index = Number(btn.getAttribute('data-index'));
+      if (!Number.isFinite(index)) return;
+      removeMember(groupId, index);
+    }
+  });
+
+  searchBtn.addEventListener('click', searchChannels);
+  if (selectAllBtn) selectAllBtn.addEventListener('click', () => setAllSearchChecked(true));
+  if (deselectAllBtn) deselectAllBtn.addEventListener('click', () => setAllSearchChecked(false));
+  addSelectedBtn.addEventListener('click', addSelected);
+  if (addGroupBtn) addGroupBtn.addEventListener('click', addGroup);
+  saveBtn.addEventListener('click', save);
+  reloadBtn.addEventListener('click', () => {
+    if (dirty && !window.confirm('저장하지 않은 변경이 있습니다. 다시 불러올까요?')) return;
+    reloadFromServer();
+  });
+
+  window.addEventListener('app:tabchange', (ev) => {
+    if (ev.detail && ev.detail.tab === 'settings' && draft.groups.length === 0 && !dirty) {
+      reloadFromServer();
+    }
+  });
+
+  window.addEventListener('beforeunload', (ev) => {
+    if (!dirty) return;
+    ev.preventDefault();
+    ev.returnValue = '';
+  });
+
+  window.GroupsSettings = {
+    isDirty,
+    confirmDiscardIfDirty,
+  };
+
+  reloadFromServer();
+})();

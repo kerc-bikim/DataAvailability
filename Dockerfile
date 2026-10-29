@@ -17,13 +17,14 @@ ENV NODE_ENV=production \
 
 RUN addgroup -S sc \
  && adduser -S -D -h /home/sc -G sc sc \
- && mkdir -p /home/sc/DA/logs \
+ && mkdir -p /home/sc/DA/logs /home/sc/DA/data \
  && chown -R sc:sc /home/sc
 
 COPY --from=deps --chown=sc:sc /app/node_modules ./node_modules
 COPY --chown=sc:sc package.json ./
 COPY --chown=sc:sc server ./server
 COPY --chown=sc:sc public ./public
+COPY --chown=sc:sc data ./data
 COPY --from=deps --chown=sc:sc /app/public/vendor ./public/vendor
 
 USER sc

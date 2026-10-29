@@ -25,6 +25,19 @@ const FDSNWS = {
     return this._appConfig().stationPath || 'fdsnws/station/1';
   },
 
+  get availabilityMerge() {
+    const cfg = this._appConfig();
+    if (Object.prototype.hasOwnProperty.call(cfg, 'availabilityMerge')) {
+      return String(cfg.availabilityMerge || '').trim();
+    }
+    return 'quality,samplerate,overlap';
+  },
+
+  get stationNodata() {
+    const n = Number(this._appConfig().stationNodata);
+    return n === 204 || n === 404 ? n : 204;
+  },
+
   get availabilityBase() {
     const base = this.baseUrl.replace(/\/$/, '');
     const p = String(this.availabilityPath).replace(/^\//, '');
@@ -86,10 +99,9 @@ const FDSNWS = {
   _applyCommonAvailabilityParams(url, params) {
     url.searchParams.set('format', 'json');
     // quality/samplerate 별 datasource 분리 방지 + overlap 병합 (차트·가용률 이중집계 완화)
-    if (!params.merge) {
-      url.searchParams.set('merge', 'quality,samplerate,overlap');
-    }
-    ['network', 'station', 'channel', 'start', 'end', 'merge', 'quality'].forEach((key) => {
+    const merge = params.merge != null ? String(params.merge).trim() : this.availabilityMerge;
+    if (merge) url.searchParams.set('merge', merge);
+    ['network', 'station', 'channel', 'start', 'end', 'quality'].forEach((key) => {
       if (params[key] != null && params[key] !== '') url.searchParams.set(key, params[key]);
     });
     // 빈 location도 '--'로 명시 (파라미터 생략 시 해당 채널의 모든 location이 섞일 수 있음)
@@ -129,8 +141,7 @@ const FDSNWS = {
     }
     url.searchParams.set('format', 'xml');
     url.searchParams.set('level', 'channel');
-    // 명시적 204 (SeisComP 기본도 204이나 구현마다 다를 수 있음)
-    url.searchParams.set('nodata', '204');
+    url.searchParams.set('nodata', String(this.stationNodata));
     ['network', 'station', 'channel', 'starttime', 'endtime'].forEach((key) => {
       if (params[key] != null && params[key] !== '') url.searchParams.set(key, params[key]);
     });

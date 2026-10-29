@@ -13,7 +13,9 @@ services:
       LOG_DIR: /home/sc/DA/logs
     volumes:
       - app-logs:/home/sc/DA/logs
+      - app-data:/home/sc/DA/data
     restart: unless-stopped
 
 volumes:
   app-logs:
+  app-data:

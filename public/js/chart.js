@@ -4,6 +4,8 @@
  */
 const AvailabilityChart = {
   chart: null,
+  /** @type {Record<string, any>} */
+  _instances: {},
   containerId: 'chartContainer',
 
   _aggregateByLabel(queryResults) {
@@ -28,19 +30,21 @@ const AvailabilityChart = {
     return Array.from(map.values());
   },
 
-  render(queryResults, startDate, endDate) {
-    const container = document.getElementById(this.containerId);
+  /**
+   * @param {Array} queryResults
+   * @param {string} startDate YYYY-MM-DD
+   * @param {string} endDate YYYY-MM-DD (포함)
+   * @param {{ container?: HTMLElement, instanceKey?: string }} [opts]
+   */
+  render(queryResults, startDate, endDate, opts = {}) {
+    const instanceKey = opts.instanceKey || 'main';
+    const container = opts.container || document.getElementById(this.containerId);
     if (!container) return;
 
     const { startMs: rangeStart, endMs: rangeEnd } = AvailTime.utcDayRangeMs(startDate, endDate);
     if (!Number.isFinite(rangeStart) || !Number.isFinite(rangeEnd) || rangeStart >= rangeEnd) {
       console.warn('AvailabilityChart: 유효하지 않은 조회 기간입니다.');
-      try {
-        if (this.chart) this.chart.destroy();
-      } catch (_) {
-        /* ignore */
-      }
-      this.chart = null;
+      this.destroy(instanceKey);
       container.innerHTML = '';
       return;
     }
@@ -139,32 +143,33 @@ const AvailabilityChart = {
     };
 
     try {
-      if (this.chart) {
-        try {
-          this.chart.destroy();
-        } catch (_) {
-          this.chart = null;
-        }
-      }
+      this.destroy(instanceKey);
+      container.innerHTML = '';
       if (typeof ApexCharts === 'undefined') {
         throw new AppError('ApexCharts를 불러오지 못했습니다.', { status: 500, code: 'CHART_LIB_MISSING' });
       }
-      this.chart = new ApexCharts(container, options);
-      this.chart.render();
+      const chart = new ApexCharts(container, options);
+      this._instances[instanceKey] = chart;
+      if (instanceKey === 'main') this.chart = chart;
+      chart.render();
     } catch (e) {
-      this.chart = null;
+      this._instances[instanceKey] = null;
+      if (instanceKey === 'main') this.chart = null;
       throw e instanceof AppError ? e : AppError.fromUnknown(e, '차트 렌더 오류');
     }
   },
 
-  destroy() {
-    if (this.chart) {
+  destroy(instanceKey) {
+    const key = instanceKey || 'main';
+    const chart = this._instances[key] || (key === 'main' ? this.chart : null);
+    if (chart) {
       try {
-        this.chart.destroy();
+        chart.destroy();
       } catch (_) {
         /* ignore */
       }
-      this.chart = null;
     }
+    delete this._instances[key];
+    if (key === 'main') this.chart = null;
   },
 };

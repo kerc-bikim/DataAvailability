@@ -62,6 +62,8 @@ const Summary = {
       let rate = effectiveTotalMs > 0 ? (availableMs / effectiveTotalMs) * 100 : 0;
       if (!Number.isFinite(rate)) rate = 0;
       if (rate > 100) rate = 100;
+      if (rate < 0) rate = 0;
+      rate = AvailTime.roundRatePercent(rate);
       const availableHours = availableMs / (1000 * 60 * 60);
       return { label: ds.label, rate, availableHours };
     });
@@ -77,11 +79,11 @@ const Summary = {
     ];
     for (const r of rows) {
       const h = Number.isFinite(r.availableHours) ? r.availableHours.toFixed(2) : '0.00';
-      const rate = Number.isFinite(r.rate) ? r.rate.toFixed(2) : '0.00';
+      const rate = AvailTime.formatRatePercent(r.rate);
       parts.push(
         '<tr>',
         `<td>${DomEscape.escapeHtml(r.label)}</td>`,
-        `<td>${rate} %</td>`,
+        `<td>${rate === '—' ? '0.00' : rate} %</td>`,
         `<td>${h}</td>`,
         '</tr>'
       );
