@@ -27,7 +27,9 @@
         err && typeof err.message === 'string' && err.message
           ? err.message
           : fallbackMessage || '알 수 없는 오류가 발생했습니다.';
-      return new AppError(msg, { status: 500, code: 'UNKNOWN' });
+      const status = err && Number.isFinite(err.status) ? Number(err.status) : 500;
+      const code = err && typeof err.code === 'string' && err.code ? err.code : 'UNKNOWN';
+      return new AppError(msg, { status, code });
     }
 
     /**

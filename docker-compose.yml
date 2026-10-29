@@ -1,0 +1,19 @@
+services:
+  app:
+    build: .
+    image: data-availability:latest
+    ports:
+      - "${PORT:-3000}:${PORT:-3000}"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      LOG_DIR: /home/sc/DA/logs
+    volumes:
+      - app-logs:/home/sc/DA/logs
+    restart: unless-stopped
+
+volumes:
+  app-logs:

@@ -1,54 +1,39 @@
 /**
  * 가용성 타임라인 차트 (ApexCharts rangeBar)
- * 가용 구간: 녹색, Gap(비가용): 빨간색, 비운영(관측소 start/end 밖): 회색
+ * 가용: 녹색, Gap(운영 중 비가용): 빨강, 비운영(epoch 밖): 회색
  */
 const AvailabilityChart = {
   chart: null,
   containerId: 'chartContainer',
 
-  _spanToMsPair(span) {
-    if (!Array.isArray(span) || span.length < 2) return null;
-    const a = new Date(span[0]).getTime();
-    const b = new Date(span[1]).getTime();
-    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return null;
-    return [a, b];
-  },
-
-  computeGaps(timespans, rangeStart, rangeEnd) {
-    if (
-      rangeStart == null ||
-      rangeEnd == null ||
-      !Number.isFinite(rangeStart) ||
-      !Number.isFinite(rangeEnd) ||
-      rangeStart >= rangeEnd
-    ) {
-      return [];
-    }
-    const sorted = (timespans || [])
-      .map((s) => this._spanToMsPair(s))
-      .filter((pair) => pair != null && pair[1] > rangeStart && pair[0] < rangeEnd)
-      .sort((a, b) => a[0] - b[0]);
-    const gaps = [];
-    let prevEnd = rangeStart;
-    for (const [s, e] of sorted) {
-      if (s > prevEnd) gaps.push([prevEnd, Math.min(s, rangeEnd)]);
-      prevEnd = Math.max(prevEnd, e);
-    }
-    if (prevEnd < rangeEnd) gaps.push([prevEnd, rangeEnd]);
-    return gaps;
+  _aggregateByLabel(queryResults) {
+    const map = new Map();
+    (queryResults || []).forEach((ds) => {
+      if (!ds || typeof ds !== 'object') return;
+      const label = AvailTime.nslcLabel(ds.network, ds.station, ds.location, ds.channel) || '(unknown)';
+      let bucket = map.get(label);
+      if (!bucket) {
+        bucket = { label, timespans: [], stationEpochs: [] };
+        map.set(label, bucket);
+      }
+      if (Array.isArray(ds.timespans)) {
+        for (const span of ds.timespans) bucket.timespans.push(span);
+      }
+      if (Array.isArray(ds.stationEpochs) && ds.stationEpochs.length) {
+        for (const ep of ds.stationEpochs) bucket.stationEpochs.push(ep);
+      } else if (ds.stationStart != null || ds.stationEnd != null) {
+        bucket.stationEpochs.push({ startMs: ds.stationStart, endMs: ds.stationEnd });
+      }
+    });
+    return Array.from(map.values());
   },
 
   render(queryResults, startDate, endDate) {
     const container = document.getElementById(this.containerId);
     if (!container) return;
 
-    const rangeStart = startDate ? new Date(startDate + 'T00:00:00Z').getTime() : null;
-    const rangeEnd = endDate ? new Date(endDate + 'T23:59:59.999Z').getTime() : null;
-    if (
-      rangeStart != null &&
-      rangeEnd != null &&
-      (!Number.isFinite(rangeStart) || !Number.isFinite(rangeEnd) || rangeStart >= rangeEnd)
-    ) {
+    const { startMs: rangeStart, endMs: rangeEnd } = AvailTime.utcDayRangeMs(startDate, endDate);
+    if (!Number.isFinite(rangeStart) || !Number.isFinite(rangeEnd) || rangeStart >= rangeEnd) {
       console.warn('AvailabilityChart: 유효하지 않은 조회 기간입니다.');
       try {
         if (this.chart) this.chart.destroy();
@@ -63,45 +48,26 @@ const AvailabilityChart = {
     const availableData = [];
     const gapData = [];
     const outOfOpData = [];
-    const uniqueLabels = new Set();
+    const labels = [];
 
-    (queryResults || []).forEach((ds) => {
-      if (!ds || typeof ds !== 'object') return;
-      const label = [ds.network, ds.station, ds.location || '--', ds.channel].filter(Boolean).join(' ') || '(unknown)';
-      uniqueLabels.add(label);
-      const rs = rangeStart != null && Number.isFinite(rangeStart) ? rangeStart : null;
-      const re = rangeEnd != null && Number.isFinite(rangeEnd) ? rangeEnd : null;
-      const stationStart =
-        ds.stationStart != null && Number.isFinite(ds.stationStart) ? ds.stationStart : rs;
-      const stationEnd = ds.stationEnd != null && Number.isFinite(ds.stationEnd) ? ds.stationEnd : re;
-      const effectiveStart = Math.max(rs != null ? rs : 0, stationStart != null ? stationStart : rs != null ? rs : 0);
-      const effectiveEnd = Math.min(re != null ? re : 0, stationEnd != null ? stationEnd : re != null ? re : 0);
-      if (!Number.isFinite(effectiveStart) || !Number.isFinite(effectiveEnd) || effectiveStart >= effectiveEnd) {
-        return;
-      }
+    this._aggregateByLabel(queryResults).forEach((ds) => {
+      const label = ds.label;
+      labels.push(label);
 
-      const timespans = ds.timespans || [];
-      timespans.forEach((span) => {
-        const pair = this._spanToMsPair(span);
-        if (!pair) return;
-        const [start, end] = pair;
-        const clipStart = Math.max(start, effectiveStart);
-        const clipEnd = Math.min(end, effectiveEnd);
-        if (clipEnd > clipStart) availableData.push({ x: label, y: [clipStart, clipEnd] });
-      });
-      const gaps = this.computeGaps(timespans, effectiveStart, effectiveEnd);
-      gaps.forEach(([start, end]) => {
-        gapData.push({ x: label, y: [start, end] });
-      });
-      if (rs != null && effectiveStart > rs) {
-        outOfOpData.push({ x: label, y: [rs, effectiveStart] });
-      }
-      if (re != null && re > effectiveEnd) {
-        outOfOpData.push({ x: label, y: [effectiveEnd, re] });
-      }
+      const opIntervals = AvailTime.clipEpochsToRange(ds.stationEpochs, rangeStart, rangeEnd);
+      const outOfOp = AvailTime.gapsOutside(opIntervals, rangeStart, rangeEnd);
+      outOfOp.forEach(([start, end]) => outOfOpData.push({ x: label, y: [start, end] }));
+
+      if (opIntervals.length === 0) return;
+
+      const available = AvailTime.availableInsideEpochs(ds.timespans, opIntervals);
+      available.forEach(([start, end]) => availableData.push({ x: label, y: [start, end] }));
+
+      const gaps = AvailTime.gapsInsideEpochs(available, opIntervals);
+      gaps.forEach(([start, end]) => gapData.push({ x: label, y: [start, end] }));
     });
 
-    const labels = Array.from(uniqueLabels).sort();
+    labels.sort();
     const seriesList = [
       { name: '가용 구간', data: availableData },
       { name: 'Gap (비가용)', data: gapData },
@@ -112,7 +78,7 @@ const AvailabilityChart = {
       series: seriesList,
       chart: {
         type: 'rangeBar',
-        height: Math.max(300, labels.length * 28),
+        height: Math.max(300, Math.max(labels.length, 1) * 28),
         toolbar: { show: true },
         zoom: { enabled: true },
       },

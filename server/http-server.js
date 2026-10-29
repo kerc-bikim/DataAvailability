@@ -1,12 +1,13 @@
 /**
  * 정적 파일(public) + FDSNWS 리버스 프록시
  * SSRF 완화: 업스트림 호스트는 env 고정, 경로만 클라이언트에서 전달·검증
+ * CSP: 인라인 부트스트랩 스크립트는 요청별 nonce로 허용
  */
 const http = require('http');
 const https = require('https');
-const url = require('url');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const config = require('./config');
 const logger = require('./logger');
 const { sendJsonError } = require('./http-errors');
@@ -28,6 +29,8 @@ const HOP_BY_HOP = new Set([
   'transfer-encoding',
   'upgrade',
 ]);
+
+const APP_CONFIG_MARKER = /<script\b[^>]*data-app-config\b[^>]*>[\s\S]*?<\/script>/i;
 
 function isPathInsideRoot(resolvedFile, rootDir) {
   const root = path.resolve(rootDir);
@@ -52,6 +55,9 @@ function stripHopByHopHeaders(headers) {
     delete out[h];
     delete out[h.toLowerCase()];
   }
+  // transfer-encoding을 제거했으므로 content-length가 원본과 어긋날 수 있어 제거
+  delete out['content-length'];
+  delete out['Content-Length'];
   return out;
 }
 
@@ -66,36 +72,55 @@ function securityHeaders(extra = {}) {
   };
 }
 
-function cspHeader() {
-  const direct = config.fdsnwsOrigin.replace(/'/g, '');
+function cspHeader(nonce) {
+  const fdsn = config.fdsnwsOrigin;
+  const scriptSrc = ["'self'"];
+  if (nonce) scriptSrc.push(`'nonce-${nonce}'`);
   return [
     "default-src 'self'",
-    "script-src 'self' https://cdn.jsdelivr.net",
+    `script-src ${scriptSrc.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
-    `connect-src 'self' ${direct} http: https:`,
+    `connect-src 'self' ${fdsn}`,
     "font-src 'self' data:",
     "base-uri 'self'",
     "form-action 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
   ].join('; ');
 }
 
-function injectAppConfig(html) {
+function corsHeadersFor(req, extra = {}) {
+  const origin = req.headers.origin;
+  if (config.corsOrigin === '*') {
+    return { ...extra, 'Access-Control-Allow-Origin': '*' };
+  }
+  if (origin && origin === config.corsOrigin) {
+    return {
+      ...extra,
+      'Access-Control-Allow-Origin': config.corsOrigin,
+      Vary: 'Origin',
+    };
+  }
+  return { ...extra, Vary: 'Origin' };
+}
+
+function injectAppConfig(html, nonce) {
   const payload = {
     fdsnwsDirectBase: config.fdsnwsTarget,
     availabilityPath: config.availabilityPath,
     stationPath: config.stationPath,
   };
-  const script = `<script>window.__APP_CONFIG__=${JSON.stringify(payload)};</script>`;
-  const re = /<script>\s*window\.__APP_CONFIG__\s*=[\s\S]*?<\/script>/i;
-  if (re.test(html)) {
-    return html.replace(re, script);
+  const nonceAttr = nonce ? ` nonce="${nonce}"` : '';
+  const script = `<script${nonceAttr} data-app-config>window.__APP_CONFIG__=${JSON.stringify(payload)};</script>`;
+  if (APP_CONFIG_MARKER.test(html)) {
+    return html.replace(APP_CONFIG_MARKER, script);
   }
-  logger.warn('__APP_CONFIG__ block not found in index.html; prepending script to <head>');
+  logger.warn('app-config marker not found in index.html; prepending script to <head>');
   return html.replace(/<head[^>]*>/i, (m) => `${m}\n${script}`);
 }
 
-function serveIndex(res) {
+function serveIndex(req, res) {
   const file = path.join(config.publicDir, 'index.html');
   fs.readFile(file, (err, data) => {
     if (err) {
@@ -104,24 +129,34 @@ function serveIndex(res) {
       return;
     }
     let body;
+    let nonce;
     try {
-      body = injectAppConfig(data.toString('utf8'));
+      nonce = crypto.randomBytes(16).toString('base64');
+      body = injectAppConfig(data.toString('utf8'), nonce);
     } catch (e) {
       logger.error('index config inject failed', { err: e.message });
       sendJsonError(res, 500, '페이지 구성 오류입니다.', 'CONFIG_INJECT_ERROR');
       return;
     }
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': 'text/html; charset=utf-8',
-      ...securityHeaders({ 'Content-Security-Policy': cspHeader() }),
-    });
+      'Cache-Control': 'no-store',
+      ...securityHeaders({ 'Content-Security-Policy': cspHeader(nonce) }),
+    };
+    if (req.method === 'HEAD') {
+      headers['Content-Length'] = Buffer.byteLength(body);
+      res.writeHead(200, headers);
+      res.end();
+      return;
+    }
+    res.writeHead(200, headers);
     res.end(body);
   });
 }
 
-function serveStatic(res, pathname) {
+function serveStatic(req, res, pathname) {
   const rel = pathname.replace(/^[/\\]+/, '');
-  if (!rel.startsWith('js/') && !rel.startsWith('css/')) {
+  if (!rel.startsWith('js/') && !rel.startsWith('css/') && !rel.startsWith('vendor/')) {
     sendJsonError(res, 403, '허용되지 않은 경로입니다.', 'FORBIDDEN');
     return;
   }
@@ -136,15 +171,43 @@ function serveStatic(res, pathname) {
       return;
     }
     const ext = path.extname(pathname);
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': data.length,
       ...securityHeaders(),
-    });
+    };
+    if (req.method === 'HEAD') {
+      res.writeHead(200, headers);
+      res.end();
+      return;
+    }
+    res.writeHead(200, headers);
     res.end(data);
   });
 }
 
+function handleCorsPreflight(req, res) {
+  const reqMethod = req.headers['access-control-request-method'] || 'GET';
+  const reqHeaders = req.headers['access-control-request-headers'] || '';
+  const headers = corsHeadersFor(req, {
+    'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+    'Access-Control-Allow-Headers': reqHeaders || 'Content-Type',
+    'Access-Control-Max-Age': '600',
+    'Content-Length': '0',
+  });
+  if (reqMethod !== 'GET' && reqMethod !== 'HEAD' && reqMethod !== 'OPTIONS') {
+    sendJsonError(res, 405, '프록시는 GET/HEAD만 허용됩니다.', 'METHOD_NOT_ALLOWED');
+    return;
+  }
+  res.writeHead(204, headers);
+  res.end();
+}
+
 function proxyRequest(req, res, pathname, search) {
+  if (req.method === 'OPTIONS') {
+    handleCorsPreflight(req, res);
+    return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendJsonError(res, 405, '프록시는 GET/HEAD만 허용됩니다.', 'METHOD_NOT_ALLOWED');
     return;
@@ -188,14 +251,9 @@ function proxyRequest(req, res, pathname, search) {
       proxyRes.statusCode != null && proxyRes.statusCode >= 100 && proxyRes.statusCode < 600
         ? proxyRes.statusCode
         : 502;
-    const headers = stripHopByHopHeaders(proxyRes.headers);
-    if (config.corsOrigin === '*') {
-      headers['access-control-allow-origin'] = '*';
-    } else {
-      headers['access-control-allow-origin'] = config.corsOrigin;
-      headers.vary = 'Origin';
-    }
-    res.writeHead(status, securityHeaders(headers));
+    const cleaned = stripHopByHopHeaders(proxyRes.headers);
+    const withCors = corsHeadersFor(req, cleaned);
+    res.writeHead(status, securityHeaders(withCors));
     proxyRes.pipe(res);
     proxyRes.on('end', () => {
       logger.info('proxy_complete', {
@@ -211,6 +269,12 @@ function proxyRequest(req, res, pathname, search) {
     logger.error('proxy upstream error', { err: e.message, path: pathname });
     if (!res.headersSent) {
       sendJsonError(res, 502, '업스트림 서버에 연결할 수 없습니다.', 'PROXY_UPSTREAM_ERROR');
+    } else {
+      try {
+        res.destroy();
+      } catch (_) {
+        /* ignore */
+      }
     }
   });
 
@@ -221,6 +285,10 @@ function proxyRequest(req, res, pathname, search) {
     }
   });
 
+  req.on('aborted', () => {
+    proxyReq.destroy();
+  });
+
   if (req.method === 'GET') {
     req.pipe(proxyReq);
   } else {
@@ -228,11 +296,19 @@ function proxyRequest(req, res, pathname, search) {
   }
 }
 
+function parseRequestUrl(reqUrl) {
+  try {
+    const u = new URL(reqUrl || '/', 'http://internal.invalid');
+    return { pathname: u.pathname || '/', search: u.search || '' };
+  } catch {
+    return { pathname: '/', search: '' };
+  }
+}
+
 function createServer() {
   return http.createServer((req, res) => {
     const started = Date.now();
-    const parsed = url.parse(req.url || '/', false);
-    const pathname = parsed.pathname || '/';
+    const { pathname, search } = parseRequestUrl(req.url);
 
     res.on('finish', () => {
       logger.info('request_complete', {
@@ -244,15 +320,27 @@ function createServer() {
     });
 
     if (pathname === '/' || pathname === '/index.html') {
-      serveIndex(res);
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        serveIndex(req, res);
+      } else {
+        sendJsonError(res, 405, 'GET/HEAD만 허용됩니다.', 'METHOD_NOT_ALLOWED');
+      }
       return;
     }
-    if (pathname.startsWith('/js/') || pathname.startsWith('/css/')) {
-      serveStatic(res, pathname);
+    if (
+      pathname.startsWith('/js/') ||
+      pathname.startsWith('/css/') ||
+      pathname.startsWith('/vendor/')
+    ) {
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        serveStatic(req, res, pathname);
+      } else {
+        sendJsonError(res, 405, 'GET/HEAD만 허용됩니다.', 'METHOD_NOT_ALLOWED');
+      }
       return;
     }
     if (pathname === '/api' || pathname.startsWith('/api/')) {
-      proxyRequest(req, res, pathname, parsed.search || '');
+      proxyRequest(req, res, pathname, search);
       return;
     }
 

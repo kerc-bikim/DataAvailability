@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FDSNWS Data Availability</title>
-  <script>window.__APP_CONFIG__={"fdsnwsDirectBase":"http://172.31.100.205:8080","availabilityPath":"fdsnws/availability/1","stationPath":"fdsnws/station/1"};</script>
+  <script data-app-config>window.__APP_CONFIG__={"fdsnwsDirectBase":"http://172.31.100.205:8080","availabilityPath":"fdsnws/availability/1","stationPath":"fdsnws/station/1"};</script>
   <link rel="stylesheet" href="css/style.css">
-  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+  <script src="vendor/apexcharts.min.js"></script>
 </head>
 <body>
   <div class="container">
@@ -25,8 +25,8 @@
       <div class="station-select">
         <h2>관측소 선택</h2>
         <div class="network-load">
-          <label>네트워크 <input type="text" id="networkCode" placeholder="예: IU" autocomplete="off" /></label>
-          <label>관측소명 <input type="text" id="stationCode" placeholder="예: ANMO (선택)" autocomplete="off" /></label>
+          <label>네트워크 <input type="text" id="networkCode" placeholder="예: KG" autocomplete="off" /></label>
+          <label>관측소명 <input type="text" id="stationCode" placeholder="예: AJD (선택)" autocomplete="off" /></label>
           <label>채널명 <input type="text" id="channelCode" placeholder="예: BHZ 또는 BH? (선택)" autocomplete="off" /></label>
           <button type="button" id="loadExtentBtn">채널 목록 불러오기</button>
         </div>
@@ -64,6 +64,7 @@
 
   <script src="js/core/errors.js"></script>
   <script src="js/core/escape.js"></script>
+  <script src="js/core/time.js"></script>
   <script src="js/api.js"></script>
   <script src="js/state.js"></script>
   <script src="js/chart.js"></script>

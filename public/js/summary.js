@@ -1,8 +1,41 @@
 /**
- * 기간별 가용률 계산 및 최종 데이터 수신율 테이블 표시
+ * 기간별 가용률 계산 및 최종 데이터 수신율 테이블
+ * - 동일 NSLC datasource 병합
+ * - 여러 StationXML epoch 구간만 분모로 사용 (epoch 간 공백은 비운영)
+ * - 겹치는 timespan은 merge 후 합산
  */
 const Summary = {
   finalTableContainerId: 'finalAvailabilityTable',
+
+  _labelOf(ds) {
+    return AvailTime.nslcLabel(ds.network, ds.station, ds.location, ds.channel);
+  },
+
+  _aggregateByLabel(queryResults) {
+    const map = new Map();
+    (queryResults || []).forEach((ds) => {
+      if (!ds || typeof ds !== 'object') return;
+      const label = this._labelOf(ds);
+      let bucket = map.get(label);
+      if (!bucket) {
+        bucket = {
+          label,
+          timespans: [],
+          stationEpochs: [],
+        };
+        map.set(label, bucket);
+      }
+      if (Array.isArray(ds.timespans)) {
+        for (const span of ds.timespans) bucket.timespans.push(span);
+      }
+      if (Array.isArray(ds.stationEpochs) && ds.stationEpochs.length) {
+        for (const ep of ds.stationEpochs) bucket.stationEpochs.push(ep);
+      } else if (ds.stationStart != null || ds.stationEnd != null) {
+        bucket.stationEpochs.push({ startMs: ds.stationStart, endMs: ds.stationEnd });
+      }
+    });
+    return Array.from(map.values());
+  },
 
   renderFinalAvailabilityTable(queryResults, startDate, endDate) {
     const container = document.getElementById(this.finalTableContainerId);
@@ -13,72 +46,48 @@ const Summary = {
       return;
     }
 
-    const rangeStart = startDate ? new Date(startDate + 'T00:00:00Z').getTime() : null;
-    const rangeEnd = endDate ? new Date(endDate + 'T23:59:59.999Z').getTime() : null;
-    if (
-      rangeStart != null &&
-      rangeEnd != null &&
-      (!Number.isFinite(rangeStart) || !Number.isFinite(rangeEnd) || rangeStart >= rangeEnd)
-    ) {
+    const { startMs: rangeStart, endMs: rangeEnd } = AvailTime.utcDayRangeMs(startDate, endDate);
+    if (!Number.isFinite(rangeStart) || !Number.isFinite(rangeEnd) || rangeStart >= rangeEnd) {
       container.innerHTML = '<p class="no-data">조회 기간이 유효하지 않습니다.</p>';
       return;
     }
 
-    const rows = queryResults.map((ds) => {
-      if (!ds || typeof ds !== 'object') {
-        return { label: '(invalid)', rate: 0, availableHours: 0 };
-      }
-      const rs = rangeStart != null && Number.isFinite(rangeStart) ? rangeStart : null;
-      const re = rangeEnd != null && Number.isFinite(rangeEnd) ? rangeEnd : null;
-      const stationStart =
-        ds.stationStart != null && Number.isFinite(ds.stationStart) ? ds.stationStart : rs;
-      const stationEnd = ds.stationEnd != null && Number.isFinite(ds.stationEnd) ? ds.stationEnd : re;
-      const effectiveStart = Math.max(rs != null ? rs : 0, stationStart != null ? stationStart : rs != null ? rs : 0);
-      const effectiveEnd = Math.min(re != null ? re : 0, stationEnd != null ? stationEnd : re != null ? re : 0);
-      const effectiveTotalMs = Math.max(0, effectiveEnd - effectiveStart);
+    const aggregated = this._aggregateByLabel(queryResults);
 
-      const timespans = ds.timespans || [];
-      let availableMs = 0;
-      timespans.forEach((span) => {
-        if (!Array.isArray(span) || span.length < 2) return;
-        const rawStart = new Date(span[0]).getTime();
-        const rawEnd = new Date(span[1]).getTime();
-        if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawEnd <= rawStart) return;
-        const start = Math.max(rawStart, effectiveStart);
-        const end = Math.min(rawEnd, effectiveEnd);
-        if (end > start) availableMs += end - start;
-      });
+    const rows = aggregated.map((ds) => {
+      const opIntervals = AvailTime.clipEpochsToRange(ds.stationEpochs, rangeStart, rangeEnd);
+      const effectiveTotalMs = AvailTime.totalMs(opIntervals);
+      const available = AvailTime.availableInsideEpochs(ds.timespans, opIntervals);
+      const availableMs = AvailTime.totalMs(available);
       let rate = effectiveTotalMs > 0 ? (availableMs / effectiveTotalMs) * 100 : 0;
       if (!Number.isFinite(rate)) rate = 0;
+      if (rate > 100) rate = 100;
       const availableHours = availableMs / (1000 * 60 * 60);
-      const label = [ds.network, ds.station, ds.location || '--', ds.channel].filter(Boolean).join(' ');
-      return { label, rate, availableHours };
+      return { label: ds.label, rate, availableHours };
     });
 
-    let table = `
-      <table class="summary-table final-availability-table">
-        <thead>
-          <tr>
-            <th>채널 (Network.Station.Location.Channel)</th>
-            <th>최종 가용률 (%)</th>
-            <th>가용 시간 (h)</th>
-          </tr>
-        </thead>
-        <tbody>
-    `;
-    rows.forEach((r) => {
+    const parts = [
+      '<table class="summary-table final-availability-table">',
+      '<thead><tr>',
+      '<th>채널 (Network.Station.Location.Channel)</th>',
+      '<th>최종 가용률 (%)</th>',
+      '<th>가용 시간 (h)</th>',
+      '</tr></thead>',
+      '<tbody>',
+    ];
+    for (const r of rows) {
       const h = Number.isFinite(r.availableHours) ? r.availableHours.toFixed(2) : '0.00';
-      table += `
-        <tr>
-          <td>${DomEscape.escapeHtml(r.label)}</td>
-          <td>${Number.isFinite(r.rate) ? r.rate.toFixed(2) : '0.00'} %</td>
-          <td>${h}</td>
-        </tr>
-      `;
-    });
-    table += '</tbody></table>';
-
-    container.innerHTML = table;
+      const rate = Number.isFinite(r.rate) ? r.rate.toFixed(2) : '0.00';
+      parts.push(
+        '<tr>',
+        `<td>${DomEscape.escapeHtml(r.label)}</td>`,
+        `<td>${rate} %</td>`,
+        `<td>${h}</td>`,
+        '</tr>'
+      );
+    }
+    parts.push('</tbody></table>');
+    container.innerHTML = parts.join('');
   },
 
   render(queryResults, startDate, endDate) {

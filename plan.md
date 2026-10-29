@@ -76,11 +76,15 @@ flowchart LR
 
 ---
 
-## 5. 기술 스택 제안
+## 5. 기술 스택 (구현 반영)
 
-- **프론트엔드**: 단일 HTML + Vanilla JS 또는 Vue/React 등 경량 프레임워크.  
-  - **차트**: 타임라인/가용성 막대에 적합한 라이브러리 — **ApexCharts**(timeline/rangeBar), **Chart.js**(bar with time scale), **D3**, 또는 **Plotly** 중 하나.
-- **백엔드(필요 시)**: Node `server/http-server.js`에서 `/api/*` → `FDSNWS_TARGET` 프록시 + `public/` 정적 서빙 (`npm start`).
+- **프런트엔드**: 단일 HTML + Vanilla JS.
+  - **차트**: **ApexCharts** rangeBar. **CDN이 아닌 자체 호스팅**(`public/vendor/apexcharts.min.js`) 방식으로 서빙해 CSP `script-src`를 `'self' + nonce`로 좁혔음. 현재 픽스 버전은 `^6.8.0`.
+  - **부트스트랩 설정**: 인라인 `<script data-app-config>`에 요청별 nonce 부여, 서버가 `.env` 값으로 `window.__APP_CONFIG__` 치환.
+- **백엔드**: Node ≥18 `server/http-server.js`가 `/api/*` → `FDSNWS_TARGET` 프록시와 `public/` 정적 서빙을 담당 (`npm start`).
+  - 설정: `dotenv` `^17.4.2` (v17 stderr 로그를 `{ quiet: true }`로 억제)
+  - 로깅: `winston` `^3.19.0` (5MB × 5 롤링, uncaughtException/unhandledRejection 별도 파일)
+- **벤더 파이프라인**: `scripts/copy-vendor.js`가 `npm install`의 `postinstall` 훅으로 `node_modules/apexcharts/dist/apexcharts.min.js`를 `public/vendor/`에 복사. 저장소에는 `public/vendor/`를 커밋하지 않음(`.gitignore`).
 
 ---
 
@@ -88,30 +92,36 @@ flowchart LR
 
 ```
 Data_Availability/
-├── public/                      # 정적 문서 루트
-│   ├── index.html               # SPA 진입점 (__APP_CONFIG__ 기본값, 서버가 .env로 치환 가능)
-│   ├── css/style.css            # 다이나믹 UI 스타일
+├── public/                        # 정적 문서 루트
+│   ├── index.html                 # SPA 진입점 (__APP_CONFIG__ 기본값, 서버가 .env로 치환)
+│   ├── css/style.css              # 다이나믹 UI 스타일
+│   ├── vendor/                    # 자체 호스팅 프런트엔드 라이브러리 (git ignore, postinstall 재생성)
+│   │   └── apexcharts.min.js      # node_modules/apexcharts/dist 에서 복사
 │   └── js/
-│       ├── core/errors.js       # AppError { status, message, code }
-│       ├── core/escape.js       # XSS 완화 이스케이프
-│       ├── api.js               # FDSNWS Station(level=channel) + availability query, useProxy=1 시 /api
-│       ├── state.js             # 기간, extent 결과, query 결과, 페이징
-│       ├── chart.js             # ApexCharts rangeBar, 가용/갭/비운영, computeGaps()
-│       ├── summary.js           # 가용률(%) + 가용 시간(h) 테이블
-│       └── app.js               # UI 바인딩, Station 목록 로드, query, 차트·요약 갱신
+│       ├── core/errors.js         # AppError { status, message, code }
+│       ├── core/escape.js         # XSS 완화 이스케이프 (>, <, &, ", ' 이스케이프)
+│       ├── api.js                 # FDSNWS Station(level=channel) + availability query, useProxy=1 시 /api
+│       ├── state.js               # 기간, extent 결과, query 결과, 페이징, inFlight 플래그
+│       ├── chart.js               # ApexCharts rangeBar, 가용/갭 시리즈, computeGaps()
+│       ├── summary.js             # 가용률(%) + 가용 시간(h) 테이블, NSLC별 병합
+│       └── app.js                 # UI 바인딩, Station 목록 로드, query, 차트·요약 갱신, 재진입 방어
 ├── server/
-│   ├── index.js                 # 진입점
-│   ├── config.js                # dotenv / FDSNWS_TARGET 등
-│   ├── logger.js                # winston 로그
-│   ├── http-server.js           # 정적 서빙 + /api/* 프록시
-│   └── http-errors.js           # JSON 에러 { status, message, code }
-├── package.json
-├── .env / .env.example
-├── logs/                        # error.log, combined.log
+│   ├── index.js                   # 진입점 (uncaughtException/unhandledRejection 포함)
+│   ├── config.js                  # dotenv({quiet:true}) + FDSNWS_TARGET 등
+│   ├── logger.js                  # winston 로그 (5MB × 5 롤링, exception/rejection 별도 파일)
+│   ├── http-server.js             # 정적 서빙 + /api/* 프록시 + CSP(nonce) + CORS 프리플라이트
+│   └── http-errors.js             # JSON 에러 { status, message, code }
+├── scripts/
+│   └── copy-vendor.js             # node_modules → public/vendor 복사 (postinstall / npm run copy:vendor)
+├── package.json                   # apexcharts ^6.8.0, dotenv ^17.4.2, winston ^3.19.0
+├── package-lock.json              # 픽스된 버전 및 서플라이체인 검증용
+├── .env / .env.example            # PORT, FDSNWS_TARGET, LOG_LEVEL, SECURITY_HEADERS_ENABLED 등
+├── logs/                          # error.log, combined.log, exceptions.log, rejections.log
 └── README.md
 ```
 
 - **설정**: `.env`의 `FDSNWS_TARGET`, 경로 등이 서버 응답 HTML에 주입되는 `window.__APP_CONFIG__`와 동기화됨.
+- **자체 호스팅 원칙**: 프런트엔드 라이브러리는 `npm` 의존성 → `postinstall` 복사 → `public/vendor/`에서 서빙. CSP는 `script-src 'self' 'nonce-…'`만 허용해 외부 CDN 도메인을 남기지 않음.
 
 ---
 
@@ -174,3 +184,50 @@ Data_Availability/
 1. **증상**: Availability API로 다중 채널을 조회할 때, 일부 채널에 데이터가 없거나(빈 `datasources`) 요청이 실패하면 전체 차트가 그려지지 않거나 해당 채널이 빠지는 문제.
 2. **원인**: 채널별 `query` 중 하나라도 예외가 나면 상위 `try` 전체가 실패함. 또한 빈 배열이면 `results`에 행이 추가되지 않아 차트 Y축에 채널이 없음.
 3. **조치 (반영됨)**: `public/js/app.js`에서 채널마다 `query`를 `try/catch`로 격리하고, 빈 `datasources` 또는 오류 시 `timespans: []`인 플레이스홀더 datasource를 넣음. 차트의 `computeGaps`가 운영 구간 전체를 Gap(빨간색)으로 채워 동일하게 표시됨.
+
+---
+
+## 13. 프런트엔드 자산 자체 호스팅 (반영 완료)
+
+### 배경
+초기에는 ApexCharts를 `https://cdn.jsdelivr.net/npm/apexcharts` CDN으로 로드했는데, 이는
+(a) 외부 도메인이 CSP `script-src`에 포함되어 공격 표면이 넓어지고,
+(b) CDN 장애·서플라이체인 오염(태그 이동, 계정 탈취 등)에 노출되며,
+(c) 오프라인/폐쇄망에서 앱이 뜨지 않는 문제를 유발했다.
+
+### 방침
+- **의존성은 npm으로 픽스**: `apexcharts@^6.8.0`을 `package.json`에 등록하고 `package-lock.json`으로 정확한 버전을 잠근다.
+- **배포 자산은 `public/vendor/`로 복사**: `scripts/copy-vendor.js`가 `node_modules/apexcharts/dist/apexcharts.min.js`를 `public/vendor/apexcharts.min.js`로 복사한다.
+- **자동화**: `npm install` 완료 시 `postinstall` 훅이 위 스크립트를 실행한다. 수동은 `npm run copy:vendor`.
+- **저장소 위생**: `public/vendor/`는 `.gitignore`에 추가해 이중 저장을 막고, 항상 npm 의존성으로부터 재생성한다.
+- **서버 라우팅**: `http-server.js`가 `/vendor/` 프리픽스를 허용하고 (`serveStatic`, `createServer`), 그 외 경로는 여전히 403으로 차단한다.
+- **CSP 강화**: `script-src`에서 `https://cdn.jsdelivr.net`을 제거해 `'self' 'nonce-…'`만 남긴다. 새 라이브러리를 추가해도 자체 호스팅이면 CSP를 완화할 필요가 없다.
+
+### 사용 방법
+```bash
+npm install                # postinstall 로 public/vendor 자동 생성
+npm run copy:vendor        # 필요 시 수동 재복사
+```
+`index.html`은 `<script src="vendor/apexcharts.min.js"></script>`로 로드한다.
+
+### 검증
+- `GET /` 응답 CSP: `script-src 'self' 'nonce-…'` (jsdelivr 없음)
+- `HEAD /vendor/apexcharts.min.js` → `200 application/javascript; charset=utf-8` (862,713 bytes)
+
+### 후속 라이브러리 추가 절차
+1. `npm install <pkg> --save`
+2. `scripts/copy-vendor.js`의 `ASSETS`에 소스/대상 경로 한 줄 추가
+3. `index.html`에서 `vendor/<file>` 참조
+4. CSP는 별도 수정 없음 (`'self'`로 충분)
+
+---
+
+## 14. 의존성 정책 & 최신화 이력
+
+- **런타임 라이브러리**
+  - `apexcharts` `^6.8.0` — 차트 (자체 호스팅)
+  - `dotenv` `^17.4.2` — `.env` 로더
+  - `winston` `^3.19.0` — 서버 로깅
+- **최신화 트리거**: `npm outdated` → `npm install <pkg>@latest --save`
+- **v16 → v17 dotenv 브레이킹**: 17.0.0부터 `quiet` 기본값이 `true`에서 `false`로 바뀌어 stderr에 "injected env from .env" 안내 로그가 나온다. 이 저장소는 서버 로그가 winston 채널로만 흐르도록 `server/config.js`에서 `require('dotenv').config({ path, quiet: true })`로 명시한다.
+- **Node 요구 버전**: `engines.node` `>=18` (WHATWG `URL`, `crypto.randomBytes`, `fetch` 기반 개발 도구용).

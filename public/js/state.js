@@ -1,14 +1,14 @@
 /**
- * 앱 상태: 선택된 기간, 네트워크/스테이션/채널, 쿼리 결과, 페이징
+ * 앱 상태: 선택된 기간, extent 결과, 쿼리 결과, 페이징, 진행중(inFlight)
  */
 const AppState = {
   startDate: '',
   endDate: '',
   extentDatasources: [],
-  selectedChannels: [],
   queryResults: [],
   loading: false,
   error: null,
+  inFlight: false,
   pageSize: 20,
   currentPage: 1,
   totalChannelCount: 0,
@@ -20,10 +20,6 @@ const AppState = {
 
   setExtentDatasources(datasources) {
     this.extentDatasources = datasources || [];
-  },
-
-  setSelectedChannels(channels) {
-    this.selectedChannels = channels || [];
   },
 
   setQueryResults(results) {
@@ -38,21 +34,16 @@ const AppState = {
     this.error = err ? String(err) : null;
   },
 
+  setInFlight(v) {
+    this.inFlight = !!v;
+  },
+
   setCurrentPage(page) {
     this.currentPage = Math.max(1, Math.floor(page));
   },
 
   setTotalChannelCount(count) {
     this.totalChannelCount = Math.max(0, Math.floor(count));
-  },
-
-  getSelectedNSLC() {
-    return this.selectedChannels.map((c) => ({
-      network: c.network,
-      station: c.station,
-      location: c.location || '',
-      channel: c.channel,
-    }));
   },
 
   getChannelSliceForPage(channels) {

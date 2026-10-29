@@ -1,5 +1,7 @@
 /**
  * 운영용 레벨별 로깅 (error, warn, info, http, verbose, debug — winston npm 기본)
+ * - 파일은 5MB × 5개 롤링
+ * - uncaughtException / unhandledRejection 캡처
  */
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +12,9 @@ const logsDir = path.isAbsolute(config.logDir) ? config.logDir : path.resolve(pr
 if (!fs.existsSync(logsDir)) {
   fs.mkdirSync(logsDir, { recursive: true });
 }
+
+const FILE_MAX_SIZE = 5 * 1024 * 1024;
+const FILE_MAX_FILES = 5;
 
 const consoleFormat =
   config.nodeEnv === 'production'
@@ -27,6 +32,8 @@ const consoleFormat =
         })
       );
 
+const fileFormat = winston.format.combine(winston.format.timestamp(), winston.format.json());
+
 const logger = winston.createLogger({
   level: config.logLevel,
   format: winston.format.combine(winston.format.errors({ stack: true }), winston.format.timestamp()),
@@ -35,15 +42,39 @@ const logger = winston.createLogger({
     new winston.transports.File({
       filename: path.join(logsDir, 'error.log'),
       level: 'error',
-      format: winston.format.combine(winston.format.timestamp(), winston.format.json()),
+      maxsize: FILE_MAX_SIZE,
+      maxFiles: FILE_MAX_FILES,
+      tailable: true,
+      format: fileFormat,
     }),
     new winston.transports.File({
       filename: path.join(logsDir, 'combined.log'),
-      format: winston.format.combine(winston.format.timestamp(), winston.format.json()),
+      maxsize: FILE_MAX_SIZE,
+      maxFiles: FILE_MAX_FILES,
+      tailable: true,
+      format: fileFormat,
     }),
-    new winston.transports.Console({
-      format: consoleFormat,
+    new winston.transports.Console({ format: consoleFormat }),
+  ],
+  exceptionHandlers: [
+    new winston.transports.File({
+      filename: path.join(logsDir, 'exceptions.log'),
+      maxsize: FILE_MAX_SIZE,
+      maxFiles: FILE_MAX_FILES,
+      tailable: true,
+      format: fileFormat,
     }),
+    new winston.transports.Console({ format: consoleFormat }),
+  ],
+  rejectionHandlers: [
+    new winston.transports.File({
+      filename: path.join(logsDir, 'rejections.log'),
+      maxsize: FILE_MAX_SIZE,
+      maxFiles: FILE_MAX_FILES,
+      tailable: true,
+      format: fileFormat,
+    }),
+    new winston.transports.Console({ format: consoleFormat }),
   ],
 });
 

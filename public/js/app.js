@@ -1,5 +1,7 @@
 /**
- * UI 연결: 시간/관측소 선택, extent 로드, query 호출, 차트·요약 갱신
+ * UI 연결: 시간/관측소 선택, Station으로 채널 목록, Availability query, 차트·요약
+ * - 재진입 방어: inFlight 플래그 + 관련 버튼 disable
+ * - 204(무자료)는 빈 timespan, 실제 HTTP/네트워크 오류는 사용자에게 표시
  */
 (function () {
   const startEl = document.getElementById('startDate');
@@ -26,6 +28,14 @@
     return;
   }
 
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function toLocalYmd(d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
   function parseYmdToUtcMs(ymd) {
     if (!ymd || typeof ymd !== 'string') return NaN;
     return new Date(ymd + 'T00:00:00Z').getTime();
@@ -35,8 +45,8 @@
     const end = new Date();
     const start = new Date(end);
     start.setDate(start.getDate() - 7);
-    startEl.value = start.toISOString().slice(0, 10);
-    endEl.value = end.toISOString().slice(0, 10);
+    startEl.value = toLocalYmd(start);
+    endEl.value = toLocalYmd(end);
     AppState.setDateRange(startEl.value, endEl.value);
   }
 
@@ -82,7 +92,21 @@
     loadingEl.classList.toggle('visible', on);
   }
 
+  function setInFlight(on) {
+    AppState.setInFlight(on);
+    const disabled = !!on;
+    loadExtentBtn.disabled = disabled;
+    if (prevPageBtn) prevPageBtn.disabled = disabled || AppState.currentPage <= 1;
+    if (nextPageBtn) nextPageBtn.disabled = disabled || AppState.currentPage >= AppState.getTotalPages();
+    if (on) {
+      queryBtn.disabled = true;
+    } else if (uniqNSLC(AppState.extentDatasources).length > 0) {
+      queryBtn.disabled = false;
+    }
+  }
+
   async function loadExtent() {
+    if (AppState.inFlight) return;
     const range = getDateRange();
     const network = (networkEl.value || '').trim();
     const station = (stationEl.value || '').trim();
@@ -92,6 +116,7 @@
       return;
     }
     showExtentError(null);
+    setInFlight(true);
     setLoading(true);
     try {
       const params = { network };
@@ -99,7 +124,8 @@
       if (channel) params.channel = channel;
       if (range) {
         params.starttime = range.start + 'T00:00:00';
-        params.endtime = range.end + 'T23:59:59';
+        // Station endtime도 배타적 다음날 00:00 권장 (당일 포함)
+        params.endtime = AvailTime.utcExclusiveEndIso(range.end);
       }
       const xmlText = await FDSNWS.station(params);
       const ds = FDSNWS.parseStationXML(xmlText);
@@ -113,19 +139,17 @@
             code: 'NO_CHANNELS',
           })
         );
-        queryBtn.disabled = true;
       } else {
         showExtentError(null);
-        queryBtn.disabled = false;
       }
     } catch (e) {
       const ae = e instanceof AppError ? e : AppError.fromUnknown(e, '채널 목록을 불러오지 못했습니다.');
       showExtentError(ae);
       AppState.setExtentDatasources([]);
       renderChannelList([]);
-      queryBtn.disabled = true;
     } finally {
       setLoading(false);
+      setInFlight(false);
     }
   }
 
@@ -133,7 +157,7 @@
     const seen = new Set();
     return (datasources || []).filter((d) => {
       if (!d || typeof d !== 'object') return false;
-      const key = [d.network, d.station, d.location || '', d.channel].join('|');
+      const key = nslcKey(d.network, d.station, d.location, d.channel);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -146,12 +170,12 @@
     unique.forEach((d, i) => {
       if (!d || typeof d !== 'object') return;
       const id = 'ch-' + i;
-      const label = [d.station, d.location || '--', d.channel].join(' ');
+      const label = [d.station, AvailTime.locationLabel(d.location), d.channel].join(' ');
       const div = document.createElement('div');
       div.className = 'channel-item';
       div.style.animationDelay = i * 0.02 + 's';
       div.innerHTML = `
-        <input type="checkbox" id="${id}" data-index="${i}" data-network="${DomEscape.escapeAttr(d.network)}" data-station="${DomEscape.escapeAttr(d.station)}" data-location="${DomEscape.escapeAttr(d.location || '')}" data-channel="${DomEscape.escapeAttr(d.channel)}" />
+        <input type="checkbox" id="${id}" data-index="${i}" data-network="${DomEscape.escapeAttr(d.network)}" data-station="${DomEscape.escapeAttr(d.station)}" data-location="${DomEscape.escapeAttr(AvailTime.locationLabel(d.location))}" data-channel="${DomEscape.escapeAttr(d.channel)}" />
         <label for="${id}">${DomEscape.escapeHtml(label)}</label>
       `;
       channelListEl.appendChild(div);
@@ -178,17 +202,17 @@
       const start = (page - 1) * size + 1;
       const end = Math.min(page * size, total);
       paginationLabelEl.textContent = '채널 ' + start + '–' + end + ' / 전체 ' + total;
-      if (prevPageBtn) prevPageBtn.disabled = page <= 1;
-      if (nextPageBtn) nextPageBtn.disabled = page >= AppState.getTotalPages();
+      if (prevPageBtn) prevPageBtn.disabled = AppState.inFlight || page <= 1;
+      if (nextPageBtn) nextPageBtn.disabled = AppState.inFlight || page >= AppState.getTotalPages();
     } else {
       paginationControlsEl.style.display = 'none';
     }
   }
 
+  /** '' 과 '--' 만 동일. location '00' 은 별도 코드로 유지 */
   function nslcKey(network, station, location, channel) {
-    let loc = (location === '--' ? '' : (location || '')).trim();
-    if (loc === '00') loc = '';
-    return [network, station, loc, channel].join('|');
+    const loc = AvailTime.normalizeLocation(location);
+    return [network || '', station || '', loc, channel || ''].join('|');
   }
 
   function stationEpochMs(value) {
@@ -197,161 +221,205 @@
     return Number.isNaN(t) ? null : t;
   }
 
-  function buildStationBoundsFromExtent(extentDatasources) {
+  function pushEpoch(map, key, startMs, endMs) {
+    if (startMs == null && endMs == null) return;
+    let list = map.get(key);
+    if (!list) {
+      list = [];
+      map.set(key, list);
+    }
+    list.push({ startMs: startMs == null ? null : startMs, endMs: endMs == null ? null : endMs });
+  }
+
+  /** 동일 NSLC의 모든 StationXML epoch를 수집 (덮어쓰지 않음) */
+  function buildStationEpochsMap(extentDatasources) {
     const map = new Map();
     (extentDatasources || []).forEach((c) => {
       if (!c || typeof c !== 'object') return;
       if (c.startDate == null && c.endDate == null) return;
-      const startMs = stationEpochMs(c.startDate);
-      const endMs = stationEpochMs(c.endDate);
-      const bounds = { startMs, endMs };
-      const k = nslcKey(c.network, c.station, c.location || '', c.channel);
-      map.set(k, bounds);
-      const kNorm = nslcKey(c.network, c.station, '', c.channel);
-      if (kNorm !== k) map.set(kNorm, bounds);
+      pushEpoch(
+        map,
+        nslcKey(c.network, c.station, c.location, c.channel),
+        stationEpochMs(c.startDate),
+        stationEpochMs(c.endDate)
+      );
     });
     return map;
   }
 
-  async function fetchStationBoundsMap(toQuery) {
-    const map = buildStationBoundsFromExtent(AppState.extentDatasources);
+  async function fetchStationEpochsMap(toQuery) {
+    const map = buildStationEpochsMap(AppState.extentDatasources);
     const seen = new Set();
     const list = [];
     toQuery.forEach((nslc) => {
-      const key = nslcKey(nslc.network, nslc.station, nslc.location || '', nslc.channel);
+      const key = nslcKey(nslc.network, nslc.station, nslc.location, nslc.channel);
       if (seen.has(key)) return;
       seen.add(key);
-      if (map.has(key) || map.has(nslcKey(nslc.network, nslc.station, '', nslc.channel))) return;
+      if (map.has(key)) return;
       list.push({
         network: nslc.network,
         station: nslc.station,
-        location: nslc.location === '--' ? '' : nslc.location || '',
+        location: AvailTime.normalizeLocation(nslc.location),
         channel: nslc.channel,
       });
     });
-    for (const nslc of list) {
-      try {
-        const params = {
-          network: nslc.network,
-          station: nslc.station,
-        };
-        if (nslc.channel) params.channel = nslc.channel;
-        if (nslc.location !== undefined && nslc.location !== '') params.location = nslc.location;
-        const xmlText = await FDSNWS.station(params);
-        const channels = FDSNWS.parseStationXML(xmlText);
-        channels.forEach((c) => {
-          if (!c || typeof c !== 'object') return;
-          const startMs = stationEpochMs(c.startDate);
-          const endMs = stationEpochMs(c.endDate);
-          const bounds = { startMs, endMs };
-          const k = nslcKey(c.network, c.station, c.location, c.channel);
-          map.set(k, bounds);
-          const kNorm = nslcKey(c.network, c.station, '', c.channel);
-          if (kNorm !== k) map.set(kNorm, bounds);
-        });
-      } catch (err) {
-        /* 폴백: 해당 채널은 구간 제한 없음 */
-      }
-    }
+    await Promise.all(
+      list.map(async (nslc) => {
+        try {
+          const params = {
+            network: nslc.network,
+            station: nslc.station,
+            location: nslc.location, // '' → API에서 '--'로 전송
+          };
+          if (nslc.channel) params.channel = nslc.channel;
+          const xmlText = await FDSNWS.station(params);
+          const channels = FDSNWS.parseStationXML(xmlText);
+          channels.forEach((c) => {
+            if (!c || typeof c !== 'object') return;
+            pushEpoch(
+              map,
+              nslcKey(c.network, c.station, c.location, c.channel),
+              stationEpochMs(c.startDate),
+              stationEpochMs(c.endDate)
+            );
+          });
+        } catch (err) {
+          console.warn('fetchStationEpochsMap fallback (no epochs)', nslc, err && err.message);
+        }
+      })
+    );
     return map;
   }
 
-  /**
-   * Availability query가 빈 배열/오류일 때도 차트에 행을 남기고 전 구간을 Gap으로 표시
-   */
   function emptyAvailabilityDatasource(nslc) {
-    const locRaw = nslc.location != null ? String(nslc.location).trim() : '';
-    const location = locRaw === '' || locRaw === '--' ? '--' : locRaw;
     return {
       network: nslc.network,
       station: nslc.station,
-      location,
+      location: AvailTime.locationLabel(nslc.location),
       channel: nslc.channel,
       timespans: [],
+      stationEpochs: [],
     };
   }
 
-  function mergeStationBoundsIntoResults(results, stationBoundsMap) {
+  function mergeStationEpochsIntoResults(results, stationEpochsMap) {
     (results || []).forEach((ds) => {
       if (!ds || typeof ds !== 'object') return;
-      let key = nslcKey(ds.network, ds.station, ds.location || '', ds.channel);
-      let bounds = stationBoundsMap.get(key);
-      if (!bounds) {
-        key = nslcKey(ds.network, ds.station, '', ds.channel);
-        bounds = stationBoundsMap.get(key);
-      }
-      if (bounds) {
-        ds.stationStart = bounds.startMs;
-        ds.stationEnd = bounds.endMs;
+      const key = nslcKey(ds.network, ds.station, ds.location, ds.channel);
+      const epochs = stationEpochsMap.get(key);
+      ds.stationEpochs = Array.isArray(epochs) ? epochs.slice() : [];
+      // 하위 호환: 단일 경계 필드
+      if (ds.stationEpochs.length) {
+        const starts = ds.stationEpochs.map((e) => e.startMs).filter((v) => v != null && Number.isFinite(v));
+        const ends = ds.stationEpochs.map((e) => e.endMs).filter((v) => v != null && Number.isFinite(v));
+        const hasOpenEnd = ds.stationEpochs.some((e) => e.endMs == null);
+        ds.stationStart = starts.length ? Math.min(...starts) : null;
+        ds.stationEnd = hasOpenEnd || ends.length === 0 ? null : Math.max(...ends);
       } else {
         ds.stationStart = null;
         ds.stationEnd = null;
       }
+      ds.location = AvailTime.locationLabel(ds.location);
     });
   }
 
+  function renderResults(results, range) {
+    AppState.setQueryResults(results);
+    AppState.setDateRange(range.start, range.end);
+    try {
+      AvailabilityChart.render(results, range.start, range.end);
+      Summary.renderFinalAvailabilityTable(results, range.start, range.end);
+    } catch (uiErr) {
+      const ue = uiErr instanceof AppError ? uiErr : AppError.fromUnknown(uiErr, '결과 화면을 표시하는 중 오류가 발생했습니다.');
+      showMainError(ue);
+    }
+    updatePaginationUI();
+    resultsEl && resultsEl.classList.add('visible');
+  }
+
   async function runQueryForCurrentPage() {
+    if (AppState.inFlight) return;
     const range = getDateRange();
     const selected = getSelectedChannels();
     if (!range || selected.length === 0) return;
     const toQuery = AppState.getChannelSliceForPage(selected);
     if (toQuery.length === 0) return;
+
+    setInFlight(true);
     setLoading(true);
+    AppState.setQueryResults([]);
     const startStr = range.start + 'T00:00:00';
-    const endStr = range.end + 'T23:59:59';
+    const endStr = AvailTime.utcExclusiveEndIso(range.end);
     const results = [];
+    const failures = [];
     try {
-      const stationBoundsMap = await fetchStationBoundsMap(toQuery);
-      for (const nslc of toQuery) {
-        try {
-          const data = await FDSNWS.query({
-            network: nslc.network,
-            station: nslc.station,
-            location: nslc.location,
-            channel: nslc.channel,
-            start: startStr,
-            end: endStr,
-          });
-          const list = data.datasources || [];
-          if (list.length === 0) {
-            results.push(emptyAvailabilityDatasource(nslc));
-          } else {
-            list.forEach((ds) => results.push(ds));
+      let stationEpochsMap;
+      try {
+        stationEpochsMap = await fetchStationEpochsMap(toQuery);
+      } catch (boundsErr) {
+        console.warn('fetchStationEpochsMap failed; continuing without epochs', boundsErr && boundsErr.message);
+        stationEpochsMap = new Map();
+      }
+
+      const settled = await Promise.all(
+        toQuery.map(async (nslc) => {
+          try {
+            const data = await FDSNWS.query({
+              network: nslc.network,
+              station: nslc.station,
+              location: nslc.location,
+              channel: nslc.channel,
+              start: startStr,
+              end: endStr,
+            });
+            const list = data.datasources || [];
+            if (list.length === 0) {
+              return { ok: true, rows: [emptyAvailabilityDatasource(nslc)] };
+            }
+            return { ok: true, rows: list };
+          } catch (err) {
+            const ae = err instanceof AppError ? err : AppError.fromUnknown(err, 'Query 실패');
+            return { ok: false, rows: [emptyAvailabilityDatasource(nslc)], error: ae, nslc };
           }
-        } catch {
-          results.push(emptyAvailabilityDatasource(nslc));
+        })
+      );
+
+      for (const item of settled) {
+        item.rows.forEach((ds) => results.push(ds));
+        if (!item.ok) {
+          failures.push(
+            `${item.nslc.network}.${item.nslc.station}.${AvailTime.locationLabel(item.nslc.location)}.${item.nslc.channel}: ${item.error.message}`
+          );
         }
       }
-      mergeStationBoundsIntoResults(results, stationBoundsMap);
-      AppState.setQueryResults(results);
-      AppState.setDateRange(range.start, range.end);
-      try {
-        AvailabilityChart.render(results, range.start, range.end);
-        Summary.renderFinalAvailabilityTable(results, range.start, range.end);
-      } catch (uiErr) {
-        const ue = uiErr instanceof AppError ? uiErr : AppError.fromUnknown(uiErr, '결과 화면을 표시하는 중 오류가 발생했습니다.');
-        showMainError(ue);
+
+      mergeStationEpochsIntoResults(results, stationEpochsMap);
+      if (failures.length > 0) {
+        const preview = failures.slice(0, 3).join(' | ');
+        const more = failures.length > 3 ? ` 외 ${failures.length - 3}건` : '';
+        showMainError(
+          new AppError(`일부 채널 조회 실패 (${failures.length}/${toQuery.length}): ${preview}${more}`, {
+            status: 502,
+            code: 'PARTIAL_QUERY_FAILURE',
+          })
+        );
+      } else {
+        showMainError(null);
       }
-      updatePaginationUI();
-      resultsEl && resultsEl.classList.add('visible');
+      renderResults(results, range);
     } catch (e) {
       const ae = e instanceof AppError ? e : AppError.fromUnknown(e, '가용성 조회에 실패했습니다.');
       showMainError(ae);
-      AppState.setQueryResults([]);
-      try {
-        AvailabilityChart.render([], range.start, range.end);
-        Summary.renderFinalAvailabilityTable([], range.start, range.end);
-      } catch (_) {
-        /* ignore */
-      }
-      updatePaginationUI();
-      resultsEl && resultsEl.classList.add('visible');
+      const placeholders = toQuery.map(emptyAvailabilityDatasource);
+      renderResults(placeholders, range);
     } finally {
       setLoading(false);
+      setInFlight(false);
     }
   }
 
   async function runQuery() {
+    if (AppState.inFlight) return;
     const range = getDateRange();
     const selected = getSelectedChannels();
     if (!range) {
@@ -401,6 +469,7 @@
   queryBtn.addEventListener('click', runQuery);
   if (prevPageBtn) {
     prevPageBtn.addEventListener('click', () => {
+      if (AppState.inFlight) return;
       if (AppState.currentPage <= 1) return;
       AppState.setCurrentPage(AppState.currentPage - 1);
       runQueryForCurrentPage();
@@ -408,6 +477,7 @@
   }
   if (nextPageBtn) {
     nextPageBtn.addEventListener('click', () => {
+      if (AppState.inFlight) return;
       if (AppState.currentPage >= AppState.getTotalPages()) return;
       AppState.setCurrentPage(AppState.currentPage + 1);
       runQueryForCurrentPage();

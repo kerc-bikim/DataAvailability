@@ -1,6 +1,7 @@
 /**
- * FDSNWS Availability API 래퍼 + Station API
- * CORS 시: 같은 출처로 서버를 띄운 뒤 ?useProxy=1 로 접속 (GET /api/* 프록시)
+ * FDSNWS Availability / Station API 래퍼
+ * SeisComP 7.x: /fdsnws/availability/1 (문서의 ext/ 경로는 구버전·문서 표기; 7.4.0 소스는 availability 직하위)
+ * CORS 시: ?useProxy=1 → 같은 출처 /api/* 프록시
  */
 const FDSNWS = {
   _appConfig() {
@@ -16,6 +17,7 @@ const FDSNWS = {
   },
 
   get availabilityPath() {
+    // SeisComP 7.4.0: fdsnws/availability/1 (라이브 서버 version=1.0.5 확인)
     return this._appConfig().availabilityPath || 'fdsnws/availability/1';
   },
 
@@ -35,6 +37,12 @@ const FDSNWS = {
     return `${base}/${p}`;
   },
 
+  /** 빈 location → FDSN '--' (SeisComP도 수용). '00' 등은 그대로. */
+  _locationParam(loc) {
+    const n = typeof AvailTime !== 'undefined' ? AvailTime.normalizeLocation(loc) : String(loc == null ? '' : loc).trim();
+    return n === '' ? '--' : n;
+  },
+
   async _fetchJson(url, label) {
     let res;
     try {
@@ -44,6 +52,10 @@ const FDSNWS = {
         status: 0,
         code: 'NETWORK_ERROR',
       });
+    }
+    // SeisComP / FDSN: 매칭 없음 → 204 No Content (본문 없음)
+    if (res.status === 204) {
+      return { datasources: [] };
     }
     const text = await res.text();
     if (!res.ok) {
@@ -71,6 +83,21 @@ const FDSNWS = {
     return data;
   },
 
+  _applyCommonAvailabilityParams(url, params) {
+    url.searchParams.set('format', 'json');
+    // quality/samplerate 별 datasource 분리 방지 + overlap 병합 (차트·가용률 이중집계 완화)
+    if (!params.merge) {
+      url.searchParams.set('merge', 'quality,samplerate,overlap');
+    }
+    ['network', 'station', 'channel', 'start', 'end', 'merge', 'quality'].forEach((key) => {
+      if (params[key] != null && params[key] !== '') url.searchParams.set(key, params[key]);
+    });
+    // 빈 location도 '--'로 명시 (파라미터 생략 시 해당 채널의 모든 location이 섞일 수 있음)
+    if (Object.prototype.hasOwnProperty.call(params, 'location')) {
+      url.searchParams.set('location', this._locationParam(params.location));
+    }
+  },
+
   async extent(params = {}) {
     let u;
     try {
@@ -78,10 +105,7 @@ const FDSNWS = {
     } catch {
       throw new AppError('Extent: 잘못된 API 주소입니다.', { status: 400, code: 'BAD_URL' });
     }
-    u.searchParams.set('format', 'json');
-    ['network', 'station', 'location', 'channel', 'start', 'end'].forEach((key) => {
-      if (params[key] != null && params[key] !== '') u.searchParams.set(key, params[key]);
-    });
+    this._applyCommonAvailabilityParams(u, params);
     return this._fetchJson(u.toString(), 'Extent API');
   },
 
@@ -92,10 +116,7 @@ const FDSNWS = {
     } catch {
       throw new AppError('Query: 잘못된 API 주소입니다.', { status: 400, code: 'BAD_URL' });
     }
-    url.searchParams.set('format', 'json');
-    ['network', 'station', 'location', 'channel', 'start', 'end'].forEach((key) => {
-      if (params[key] != null && params[key] !== '') url.searchParams.set(key, params[key]);
-    });
+    this._applyCommonAvailabilityParams(url, params);
     return this._fetchJson(url.toString(), 'Query API');
   },
 
@@ -108,9 +129,14 @@ const FDSNWS = {
     }
     url.searchParams.set('format', 'xml');
     url.searchParams.set('level', 'channel');
-    ['network', 'station', 'location', 'channel', 'starttime', 'endtime'].forEach((key) => {
+    // 명시적 204 (SeisComP 기본도 204이나 구현마다 다를 수 있음)
+    url.searchParams.set('nodata', '204');
+    ['network', 'station', 'channel', 'starttime', 'endtime'].forEach((key) => {
       if (params[key] != null && params[key] !== '') url.searchParams.set(key, params[key]);
     });
+    if (Object.prototype.hasOwnProperty.call(params, 'location')) {
+      url.searchParams.set('location', this._locationParam(params.location));
+    }
     let res;
     try {
       res = await fetch(url.toString());
@@ -119,6 +145,9 @@ const FDSNWS = {
         status: 0,
         code: 'NETWORK_ERROR',
       });
+    }
+    if (res.status === 204) {
+      return '';
     }
     const text = await res.text();
     if (!res.ok) {
@@ -141,7 +170,10 @@ const FDSNWS = {
       return [];
     }
     const parseError = doc.querySelector('parsererror');
-    if (parseError) return [];
+    if (parseError) {
+      console.warn('parseStationXML: XML 파싱 오류', parseError.textContent && parseError.textContent.slice(0, 200));
+      return [];
+    }
     const out = [];
     const NS = 'http://www.fdsn.org/xml/station/1';
     let channels = doc.getElementsByTagNameNS(NS, 'Channel');
@@ -175,13 +207,13 @@ const FDSNWS = {
       if (staEl) station = (staEl.getAttribute && staEl.getAttribute('code')) || '';
       const channel = (chEl.getAttribute && chEl.getAttribute('code')) || '';
       const locAttr = (chEl.getAttribute && chEl.getAttribute('locationCode')) || '';
-      const location = (typeof locAttr === 'string' ? locAttr : '').trim();
+      const location = AvailTime.normalizeLocation(typeof locAttr === 'string' ? locAttr : '');
       const startDate = (chEl.getAttribute && chEl.getAttribute('startDate')) || null;
       const endDate = (chEl.getAttribute && chEl.getAttribute('endDate')) || null;
       out.push({
         network,
         station,
-        location: location === '' ? '--' : location,
+        location: AvailTime.locationLabel(location),
         channel,
         startDate,
         endDate: endDate || null,

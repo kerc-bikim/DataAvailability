@@ -4,15 +4,20 @@
  */
 
 function sendJsonError(res, status, message, code = 'ERROR') {
-  const body = JSON.stringify({
-    status,
-    message,
-    code,
-  });
-  if (res.headersSent) return;
+  if (res.headersSent) {
+    try {
+      res.destroy();
+    } catch (_) {
+      /* ignore */
+    }
+    return;
+  }
+  const body = JSON.stringify({ status, message, code });
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
     'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
   });
   res.end(body);
 }

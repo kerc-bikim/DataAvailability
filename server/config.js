@@ -2,7 +2,8 @@
  * 환경 변수 기반 설정 (비밀값·환경별 차이는 .env에서만)
  */
 const path = require('path');
-require('dotenv').config({ path: path.resolve(process.cwd(), '.env') });
+// dotenv >=17 은 기본으로 stderr 에 "injected env" 안내 로그를 남기므로 quiet:true 로 억제
+require('dotenv').config({ path: path.resolve(process.cwd(), '.env'), quiet: true });
 
 function parseBool(v, defaultValue = true) {
   if (v == null || v === '') return defaultValue;
