@@ -17,7 +17,11 @@
   const queryBtn = document.getElementById('queryBtn');
   const mainErrorEl = document.getElementById('mainError');
   const loadingEl = document.getElementById('loadingIndicator');
-  const resultsEl = document.querySelector('.results');
+  const resultsEl = document.getElementById('availResults') || document.querySelector('.results');
+  const emptyStateEl = document.getElementById('availEmptyState');
+  const selectCountEl = document.getElementById('channelSelectCount');
+  const channelListHintEl = document.getElementById('channelListHint');
+  const queryHintEl = document.getElementById('queryHint');
   const paginationControlsEl = document.getElementById('paginationControls');
   const paginationLabelEl = document.getElementById('paginationLabel');
   const prevPageBtn = document.getElementById('prevPageBtn');
@@ -99,17 +103,46 @@
     loadingEl.classList.toggle('visible', on);
   }
 
+  function updateSelectionUi() {
+    const selected = getSelectedChannels().length;
+    const listed = channelListEl.querySelectorAll('input[type="checkbox"]').length;
+    if (selectCountEl) {
+      selectCountEl.textContent = listed > 0 ? `선택 ${selected}개 / ${listed}개` : '선택 0개';
+    }
+    if (channelListHintEl) {
+      channelListHintEl.hidden = listed > 0;
+    }
+    const range = getDateRange();
+    const canQuery = !AppState.inFlight && !!range && selected > 0;
+    queryBtn.disabled = !canQuery;
+    if (queryHintEl) {
+      if (!range) {
+        queryHintEl.textContent = '1단계에서 시작일·종료일을 선택하세요.';
+      } else if (listed === 0) {
+        queryHintEl.textContent = '채널 목록을 불러온 뒤 조회할 채널을 선택하세요.';
+      } else if (selected === 0) {
+        queryHintEl.textContent = '채널을 하나 이상 선택한 뒤 가용성 조회를 누르세요.';
+      } else {
+        queryHintEl.textContent = `${selected}개 채널을 조회할 준비가 되었습니다.`;
+      }
+    }
+  }
+
+  function showResultsPanel(on) {
+    if (resultsEl) {
+      resultsEl.hidden = !on;
+      resultsEl.classList.toggle('visible', !!on);
+    }
+    if (emptyStateEl) emptyStateEl.hidden = !!on;
+  }
+
   function setInFlight(on) {
     AppState.setInFlight(on);
     const disabled = !!on;
     loadExtentBtn.disabled = disabled;
     if (prevPageBtn) prevPageBtn.disabled = disabled || AppState.currentPage <= 1;
     if (nextPageBtn) nextPageBtn.disabled = disabled || AppState.currentPage >= AppState.getTotalPages();
-    if (on) {
-      queryBtn.disabled = true;
-    } else if (uniqNSLC(AppState.extentDatasources).length > 0) {
-      queryBtn.disabled = false;
-    }
+    updateSelectionUi();
   }
 
   async function loadExtent() {
@@ -180,13 +213,13 @@
       const label = [d.station, AvailTime.locationLabel(d.location), d.channel].join(' ');
       const div = document.createElement('div');
       div.className = 'channel-item';
-      div.style.animationDelay = i * 0.02 + 's';
       div.innerHTML = `
         <input type="checkbox" id="${id}" data-index="${i}" data-network="${DomEscape.escapeAttr(d.network)}" data-station="${DomEscape.escapeAttr(d.station)}" data-location="${DomEscape.escapeAttr(AvailTime.locationLabel(d.location))}" data-channel="${DomEscape.escapeAttr(d.channel)}" />
         <label for="${id}">${DomEscape.escapeHtml(label)}</label>
       `;
       channelListEl.appendChild(div);
     });
+    updateSelectionUi();
   }
 
   function getSelectedChannels() {
@@ -341,7 +374,7 @@
       showMainError(ue);
     }
     updatePaginationUI();
-    resultsEl && resultsEl.classList.add('visible');
+    showResultsPanel(true);
   }
 
   async function runQueryForCurrentPage() {
@@ -456,19 +489,28 @@
   function selectAll() {
     if (!channelListEl) return;
     channelListEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => (cb.checked = true));
+    updateSelectionUi();
   }
   function deselectAll() {
     if (!channelListEl) return;
     channelListEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => (cb.checked = false));
+    updateSelectionUi();
   }
 
   startEl.addEventListener('change', () => {
     const r = getDateRange();
     if (r) AppState.setDateRange(r.start, r.end);
+    updateSelectionUi();
   });
   endEl.addEventListener('change', () => {
     const r = getDateRange();
     if (r) AppState.setDateRange(r.start, r.end);
+    updateSelectionUi();
+  });
+  channelListEl.addEventListener('change', (ev) => {
+    if (ev.target && ev.target.matches && ev.target.matches('input[type="checkbox"]')) {
+      updateSelectionUi();
+    }
   });
   loadExtentBtn.addEventListener('click', loadExtent);
   selectAllBtn.addEventListener('click', selectAll);
@@ -492,4 +534,6 @@
   }
 
   setDefaultDates();
+  showResultsPanel(false);
+  updateSelectionUi();
 })();

@@ -10,13 +10,35 @@
   const errorEl = document.getElementById('quarterlyError');
   const loadingEl = document.getElementById('quarterlyLoading');
   const resultsEl = document.getElementById('quarterlyResults');
+  const emptyStateEl = document.getElementById('quarterlyEmptyState');
+  const hintEl = document.getElementById('quarterlyHint');
+  const groupChecksEl = document.getElementById('quarterlyGroupChecks');
+  const groupPickerHintEl = document.getElementById('quarterlyGroupPickerHint');
+  const selectAllGroupsBtn = document.getElementById('quarterlySelectAllGroupsBtn');
+  const deselectAllGroupsBtn = document.getElementById('quarterlyDeselectAllGroupsBtn');
   const modalEl = document.getElementById('rateChartModal');
   const modalTitleEl = document.getElementById('rateChartModalTitle');
   const modalChartEl = document.getElementById('rateChartContainer');
+  const stationRateModalEl = document.getElementById('stationRateModal');
+  const stationRateTitleEl = document.getElementById('stationRateModalTitle');
+  const stationRateChartEl = document.getElementById('stationRateChartContainer');
+  const stationRateLegendEl = document.getElementById('stationRateLegend');
+  const stationRateYMinEl = document.getElementById('stationRateYMin');
+  const stationRateYMaxEl = document.getElementById('stationRateYMax');
+  const stationRateLabelsToggleEl = document.getElementById('stationRateLabelsToggle');
+  const stationRateApplyBtn = document.getElementById('stationRateApplyBtn');
+  const stationRateSaveBtn = document.getElementById('stationRateSaveBtn');
 
   if (!yearEl || !quarterEl || !queryBtn || !resultsEl) return;
 
   let inFlight = false;
+  /** @type {Array<{id:string,name:string}>} */
+  let availableGroups = [];
+  /** 이전 선택 유지용. null이면 전부 선택 */
+  /** @type {Set<string>|null} */
+  let selectedGroupIds = null;
+  /** @type {Set<string>} */
+  let lastPickerIds = new Set();
   /** @type {null | { year:number, quarter:number, months:number[], rangeStartMs:number, rangeEndMs:number, monthRanges:Array }} */
   let lastWindow = null;
   /**
@@ -29,6 +51,10 @@
    * @type {Map<string, { station: string, channels: Array }>}
    */
   const stationCache = new Map();
+  /** @type {null | { destroy: Function, render: Function, dataURI: Function }} */
+  let stationRateChart = null;
+  /** @type {null | { groupId: string, groupName: string, periodLabel: string, categories: string[], values: Array<number|null> }} */
+  let stationRateState = null;
 
   function showError(err) {
     if (!errorEl) return;
@@ -64,16 +90,50 @@
     quarterEl.value = String(q);
   }
 
+  /** @returns {'all'|1|2|3|4} */
+  function getPeriodValue() {
+    const raw = String(quarterEl.value || '');
+    if (raw === 'all') return 'all';
+    const n = Number(raw);
+    if ([1, 2, 3, 4].includes(n)) return n;
+    return null;
+  }
+
+  /** quarter 0 = 전체(연간), 1–4 = 분기 */
+  function periodCodeLabel(quarter) {
+    return quarter === 0 ? '전체' : `Q${quarter}`;
+  }
+
+  function periodDisplayLabel(year, quarter) {
+    return quarter === 0 ? `${year} 전체` : `${year} Q${quarter}`;
+  }
+
+  function periodAvgCaption(quarter) {
+    return quarter === 0 ? '그룹 평균 연간 수신율' : '그룹 평균 분기 수신율';
+  }
+
   function getQuarterWindow() {
     const year = Number(yearEl.value);
-    const quarter = Number(quarterEl.value);
-    if (!Number.isFinite(year) || ![1, 2, 3, 4].includes(quarter)) {
-      throw new AppError('연도·분기를 올바르게 선택하세요.', { status: 400, code: 'VALIDATION' });
+    const period = getPeriodValue();
+    if (!Number.isFinite(year) || period == null) {
+      throw new AppError('연도·기간을 올바르게 선택하세요.', { status: 400, code: 'VALIDATION' });
     }
-    const startMonth = (quarter - 1) * 3;
-    const months = [startMonth + 1, startMonth + 2, startMonth + 3];
-    const rangeStartMs = Date.UTC(year, startMonth, 1, 0, 0, 0);
-    const rangeEndMs = Date.UTC(year, startMonth + 3, 1, 0, 0, 0);
+    let months;
+    let rangeStartMs;
+    let rangeEndMs;
+    let quarter;
+    if (period === 'all') {
+      quarter = 0;
+      months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+      rangeStartMs = Date.UTC(year, 0, 1, 0, 0, 0);
+      rangeEndMs = Date.UTC(year + 1, 0, 1, 0, 0, 0);
+    } else {
+      quarter = period;
+      const startMonth = (quarter - 1) * 3;
+      months = [startMonth + 1, startMonth + 2, startMonth + 3];
+      rangeStartMs = Date.UTC(year, startMonth, 1, 0, 0, 0);
+      rangeEndMs = Date.UTC(year, startMonth + 3, 1, 0, 0, 0);
+    }
     const monthRanges = months.map((month) => {
       const startMs = Date.UTC(year, month - 1, 1, 0, 0, 0);
       const endMs = Date.UTC(year, month, 1, 0, 0, 0);
@@ -173,6 +233,116 @@
     if (exportBtn) exportBtn.disabled = !on;
   }
 
+  function showQuarterlyResults(on) {
+    resultsEl.hidden = !on;
+    if (emptyStateEl) emptyStateEl.hidden = !!on;
+    if (hintEl) hintEl.hidden = !on;
+  }
+
+  function readCheckedGroupIds() {
+    if (!groupChecksEl) return new Set();
+    const ids = new Set();
+    groupChecksEl.querySelectorAll('input[type="checkbox"][data-group-id]:checked').forEach((cb) => {
+      const id = cb.getAttribute('data-group-id');
+      if (id) ids.add(id);
+    });
+    return ids;
+  }
+
+  function rememberSelectionFromDom() {
+    selectedGroupIds = readCheckedGroupIds();
+  }
+
+  function setAllGroupChecks(checked) {
+    if (!groupChecksEl) return;
+    groupChecksEl.querySelectorAll('input[type="checkbox"][data-group-id]').forEach((cb) => {
+      cb.checked = !!checked;
+    });
+    rememberSelectionFromDom();
+  }
+
+  function syncSelectedForGroups(groups) {
+    const ids = groups.map((g) => g.id);
+    const idSet = new Set(ids);
+    if (selectedGroupIds == null) {
+      selectedGroupIds = new Set(ids);
+    } else {
+      const next = new Set();
+      ids.forEach((id) => {
+        if (selectedGroupIds.has(id)) next.add(id);
+        else if (!lastPickerIds.has(id)) next.add(id); // 새로 등장한 그룹은 기본 선택
+      });
+      selectedGroupIds = next;
+    }
+    lastPickerIds = idSet;
+  }
+
+  function renderGroupPickerList(groups) {
+    availableGroups = Array.isArray(groups)
+      ? groups.map((g) => ({ id: String(g.id), name: String(g.name || g.id) }))
+      : [];
+    if (!groupChecksEl) return;
+
+    syncSelectedForGroups(availableGroups);
+
+    if (!availableGroups.length) {
+      groupChecksEl.innerHTML = '';
+      if (groupPickerHintEl) {
+        groupPickerHintEl.hidden = false;
+        groupPickerHintEl.textContent = '등록된 그룹이 없습니다. 그룹 설정 탭에서 추가하세요.';
+      }
+      return;
+    }
+
+    if (groupPickerHintEl) {
+      groupPickerHintEl.hidden = true;
+      groupPickerHintEl.textContent = '';
+    }
+
+    groupChecksEl.innerHTML = '';
+    availableGroups.forEach((g, i) => {
+      const id = 'q-group-' + i;
+      const label = document.createElement('label');
+      label.className = 'group-check-item';
+      label.htmlFor = id;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.id = id;
+      cb.setAttribute('data-group-id', g.id);
+      cb.checked = selectedGroupIds.has(g.id);
+      const span = document.createElement('span');
+      span.textContent = g.name;
+      label.appendChild(cb);
+      label.appendChild(span);
+      groupChecksEl.appendChild(label);
+    });
+  }
+
+  async function loadGroupPicker() {
+    if (!groupChecksEl) return;
+    if (groupPickerHintEl) {
+      groupPickerHintEl.hidden = false;
+      groupPickerHintEl.textContent = '그룹을 불러오는 중…';
+    }
+    try {
+      const doc = await GroupsAPI.load();
+      renderGroupPickerList(Array.isArray(doc.groups) ? doc.groups : []);
+    } catch (e) {
+      groupChecksEl.innerHTML = '';
+      if (groupPickerHintEl) {
+        groupPickerHintEl.hidden = false;
+        groupPickerHintEl.textContent = '그룹 목록을 불러오지 못했습니다.';
+      }
+      console.warn('quarterly group picker load failed', e);
+    }
+  }
+
+  function getSelectedGroups(allGroups) {
+    rememberSelectionFromDom();
+    const selected = selectedGroupIds || new Set();
+    return (allGroups || []).filter((g) => selected.has(String(g.id)));
+  }
+
   function xmlEscape(s) {
     return String(s)
       .replace(/&/g, '&amp;')
@@ -200,7 +370,7 @@
   }
 
   function buildExcelXml(payload) {
-    const qLabel = `Q${payload.quarter}`;
+    const qLabel = periodCodeLabel(payload.quarter);
     const monthHeaders = payload.months.map((m) => `${m}월`);
     const worksheets = payload.groups.map((g) => {
       const headerCells =
@@ -235,7 +405,7 @@
         `</Row>`;
       const meta =
         `<Row>${excelCell(`연도: ${payload.year}`, 'String')}</Row>` +
-        `<Row>${excelCell(`분기: ${qLabel}`, 'String')}</Row>` +
+        `<Row>${excelCell(`기간: ${qLabel}`, 'String')}</Row>` +
         `<Row>${excelCell(`그룹: ${g.name}`, 'String')}</Row>` +
         `<Row></Row>`;
       return (
@@ -285,7 +455,7 @@
     const summarySheet =
       `<Worksheet ss:Name="요약">` +
       `<Table>` +
-      `<Row>${excelCell(`${payload.year}년 ${qLabel} 분기 수신율`, 'String')}</Row>` +
+      `<Row>${excelCell(`${payload.year}년 ${qLabel} 수신율`, 'String')}</Row>` +
       `<Row></Row>` +
       `<Row>${summaryHeader}</Row>` +
       summaryRows.join('') +
@@ -322,7 +492,7 @@
     const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const fname = `분기수신율_${lastExport.year}_Q${lastExport.quarter}.xls`;
+    const fname = `분기수신율_${lastExport.year}_${periodCodeLabel(lastExport.quarter)}.xls`;
     a.href = url;
     a.download = fname;
     document.body.appendChild(a);
@@ -367,7 +537,7 @@
 
   function rateButtonHtml(rate, attrs) {
     const cls = ['rate-click', rateClass(rate)].filter(Boolean).join(' ');
-    const label = `${formatRate(rate)} %`;
+    const label = formatRate(rate);
     if (rate == null || !Number.isFinite(rate)) {
       return `<td class="${rateClass(rate)}">${DomEscape.escapeHtml(label)}</td>`;
     }
@@ -381,9 +551,10 @@
     );
   }
 
-  function renderGroupCard(group, stationRows, monthLabels, quarterLabel) {
+  function renderGroupPanel(group, stationRows, monthLabels, quarterLabel, avgCaption, active) {
     const qRates = stationRows.map((r) => r.quarterRate).filter((n) => n != null);
     const groupAvg = avg(qRates);
+    const colCount = 1 + monthLabels.length + 1;
     const head =
       '<thead><tr><th>관측소</th>' +
       monthLabels.map((m) => `<th>${m}월</th>`).join('') +
@@ -391,7 +562,7 @@
     let body;
     if (stationRows.length === 0) {
       body =
-        '<tbody><tr><td colspan="5" class="no-data">그룹에 등록된 채널이 없습니다. 그룹 설정 탭에서 추가하세요.</td></tr></tbody>';
+        `<tbody><tr><td colspan="${colCount}" class="no-data">그룹에 등록된 채널이 없습니다. 그룹 설정 탭에서 추가하세요.</td></tr></tbody>`;
     } else {
       body =
         '<tbody>' +
@@ -417,17 +588,79 @@
           .join('') +
         '</tbody>';
     }
-    const avgHtml =
+    const avgText =
       groupAvg == null
-        ? '<p class="quarterly-group-avg">그룹 평균 분기 수신율: —</p>'
-        : `<p class="quarterly-group-avg">그룹 평균 분기 수신율: <strong class="${rateClass(groupAvg)}">${formatRate(groupAvg)} %</strong></p>`;
+        ? `${DomEscape.escapeHtml(avgCaption)}: —`
+        : `${DomEscape.escapeHtml(avgCaption)}: <strong class="${rateClass(groupAvg)}">${formatRate(groupAvg)} %</strong>`;
+    const chartBtn =
+      stationRows.length > 0
+        ? `<button type="button" class="btn btn-secondary station-rate-chart-btn" data-action="station-rate-chart" data-group="${DomEscape.escapeAttr(group.id)}" title="관측소별 수신율 막대 차트">관측소별 차트</button>`
+        : '';
+    const avgHtml =
+      `<div class="quarterly-group-avg-row">` +
+      `<p class="quarterly-group-avg">${avgText}</p>` +
+      chartBtn +
+      `</div>`;
+    const hiddenAttr = active ? '' : ' hidden';
+    const activeClass = active ? ' active' : '';
     return (
-      `<article class="quarterly-group-card" data-group-id="${DomEscape.escapeAttr(group.id)}">` +
-      `<h2>${DomEscape.escapeHtml(group.name)}</h2>` +
+      `<article class="quarterly-group-card${activeClass}" role="tabpanel" data-group-id="${DomEscape.escapeAttr(group.id)}"${hiddenAttr}>` +
       avgHtml +
       `<div class="summary-container"><table class="summary-table">${head}${body}</table></div>` +
       `</article>`
     );
+  }
+
+  function renderGroupsTabbed(exportGroups, monthLabels, quarterLabel, avgCaption) {
+    if (!exportGroups.length) {
+      return '<p class="no-data">표시할 그룹이 없습니다. 그룹 설정 탭에서 그룹을 추가하세요.</p>';
+    }
+    const tabs =
+      '<div class="group-tabs" role="tablist" aria-label="그룹 목록">' +
+      exportGroups
+        .map((g, i) => {
+          const active = i === 0;
+          const avgLabel =
+            g.groupAvg == null || !Number.isFinite(g.groupAvg)
+              ? ''
+              : ` <span class="group-tab-avg">${formatRate(g.groupAvg)}%</span>`;
+          return (
+            `<button type="button" class="group-tab${active ? ' active' : ''}" role="tab" ` +
+            `aria-selected="${active ? 'true' : 'false'}" data-group-tab="${DomEscape.escapeAttr(g.id)}">` +
+            `${DomEscape.escapeHtml(g.name)}${avgLabel}` +
+            `</button>`
+          );
+        })
+        .join('') +
+      '</div>';
+    const panels = exportGroups
+      .map((g, i) =>
+        renderGroupPanel(
+          { id: g.id, name: g.name },
+          g.rows || [],
+          monthLabels,
+          quarterLabel,
+          avgCaption,
+          i === 0
+        )
+      )
+      .join('');
+    return `<div class="quarterly-groups-tabs">${tabs}<div class="quarterly-group-panels">${panels}</div></div>`;
+  }
+
+  function activateGroupTab(groupId) {
+    if (!resultsEl || !groupId) return;
+    resultsEl.querySelectorAll('.group-tab').forEach((btn) => {
+      const on = btn.getAttribute('data-group-tab') === groupId;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    resultsEl.querySelectorAll('.quarterly-group-card').forEach((panel) => {
+      const on = panel.getAttribute('data-group-id') === groupId;
+      panel.classList.toggle('active', on);
+      if (on) panel.removeAttribute('hidden');
+      else panel.setAttribute('hidden', '');
+    });
   }
 
   function closeRateModal() {
@@ -435,6 +668,249 @@
     modalEl.setAttribute('hidden', '');
     AvailabilityChart.destroy('quarterly-modal');
     if (modalChartEl) modalChartEl.innerHTML = '';
+  }
+
+  function destroyStationRateChart() {
+    if (stationRateChart) {
+      try {
+        stationRateChart.destroy();
+      } catch (_) {
+        /* ignore */
+      }
+      stationRateChart = null;
+    }
+    if (stationRateChartEl) stationRateChartEl.innerHTML = '';
+  }
+
+  function closeStationRateModal() {
+    if (!stationRateModalEl) return;
+    stationRateModalEl.setAttribute('hidden', '');
+    destroyStationRateChart();
+    stationRateState = null;
+  }
+
+  function parseAxisNumber(el, fallback) {
+    if (!el) return fallback;
+    const n = Number(el.value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function buildStationRateOptions(state, legendName, yMin, yMax, showDataLabels) {
+    const min = Number.isFinite(yMin) ? yMin : 0;
+    let max = Number.isFinite(yMax) ? yMax : 100;
+    if (max <= min) max = min + 1;
+    const seriesName = (legendName || '수신율').trim() || '수신율';
+    const data = (state.values || []).map((v) => (v == null || !Number.isFinite(v) ? null : v));
+    const labelsOn = !!showDataLabels;
+    return {
+      series: [{ name: seriesName, data }],
+      chart: {
+        type: 'bar',
+        height: Math.max(360, Math.min(720, 120 + state.categories.length * 28)),
+        toolbar: {
+          show: true,
+          tools: {
+            download: true,
+            selection: false,
+            zoom: false,
+            zoomin: false,
+            zoomout: false,
+            pan: false,
+            reset: false,
+          },
+          export: {
+            csv: { filename: `관측소별수신율_${state.groupName}` },
+            svg: { filename: `관측소별수신율_${state.groupName}` },
+            png: { filename: `관측소별수신율_${state.groupName}` },
+          },
+        },
+        animations: { enabled: true },
+      },
+      plotOptions: {
+        bar: {
+          horizontal: false,
+          columnWidth: state.categories.length > 20 ? '80%' : '55%',
+          borderRadius: 3,
+          dataLabels: {
+            // 막대 상단(값 쪽) 기준. vertical일 때 양수 offY=위(바깥), 음수 offY=안쪽(아래)
+            position: 'top',
+            orientation: 'vertical',
+            hideOverflowingLabels: false,
+          },
+        },
+      },
+      colors: ['#1d4ed8'],
+      dataLabels: {
+        enabled: labelsOn,
+        formatter: (val) => (val == null || !Number.isFinite(val) ? '' : Number(val).toFixed(2)),
+        // vertical+top+양수값: dataLabelsY = newY - offY → 음수로 막대 안쪽 상단에 배치
+        offsetY: ({ seriesIndex, dataPointIndex, w }) => {
+          try {
+            const raw = w.config.series[seriesIndex].data[dataPointIndex];
+            const val = Number(raw);
+            if (!Number.isFinite(val)) return -18;
+            const yCfg = Array.isArray(w.config.yaxis) ? w.config.yaxis[0] : w.config.yaxis;
+            const yMin = yCfg && Number.isFinite(yCfg.min) ? yCfg.min : min;
+            const yMax = yCfg && Number.isFinite(yCfg.max) ? yCfg.max : max;
+            const span = yMax - yMin || 1;
+            const gridHeight = (w.globals && w.globals.gridHeight) || 280;
+            const barPx = Math.max(0, ((val - yMin) / span) * gridHeight);
+            // 상단에서 막대 높이의 ~12%만 내려 안쪽 상단에 붙임
+            return -Math.max(14, Math.round(barPx * 0.12));
+          } catch (_) {
+            return -20;
+          }
+        },
+        offsetX: 0,
+        textAnchor: 'middle',
+        style: {
+          fontSize: '11px',
+          fontWeight: 700,
+          colors: ['#0f172a'],
+        },
+        background: {
+          enabled: true,
+          foreColor: '#0f172a',
+          borderRadius: 3,
+          padding: 3,
+          opacity: 0.92,
+          borderWidth: 0,
+          backgroundColor: '#ffffff',
+        },
+        dropShadow: {
+          enabled: true,
+          top: 1,
+          left: 0,
+          blur: 2,
+          color: '#0f172a',
+          opacity: 0.25,
+        },
+      },
+      xaxis: {
+        categories: state.categories,
+        labels: {
+          rotate: -90,
+          rotateAlways: true,
+          trim: false,
+          hideOverlappingLabels: false,
+          maxHeight: 160,
+        },
+      },
+      yaxis: {
+        min,
+        max,
+        title: { text: '수신율 (%)' },
+        labels: {
+          formatter: (val) => (Number.isFinite(val) ? Number(val).toFixed(0) : ''),
+        },
+      },
+      legend: {
+        show: true,
+        position: 'top',
+        horizontalAlign: 'left',
+      },
+      tooltip: {
+        y: {
+          formatter: (val) =>
+            val == null || !Number.isFinite(val) ? '—' : `${Number(val).toFixed(2)} %`,
+        },
+      },
+      grid: { padding: { top: 8 } },
+    };
+  }
+
+  async function renderStationRateChart() {
+    if (!stationRateChartEl || !stationRateState) return;
+    if (typeof ApexCharts === 'undefined') {
+      throw new AppError('ApexCharts를 불러오지 못했습니다.', { status: 500, code: 'CHART_LIB_MISSING' });
+    }
+    const legend = stationRateLegendEl ? stationRateLegendEl.value : '수신율';
+    const yMin = parseAxisNumber(stationRateYMinEl, 0);
+    const yMax = parseAxisNumber(stationRateYMaxEl, 100);
+    const showLabels = stationRateLabelsToggleEl ? !!stationRateLabelsToggleEl.checked : true;
+    const options = buildStationRateOptions(stationRateState, legend, yMin, yMax, showLabels);
+    destroyStationRateChart();
+    stationRateChart = new ApexCharts(stationRateChartEl, options);
+    await stationRateChart.render();
+  }
+
+  async function openStationRateModal(groupId) {
+    if (!stationRateModalEl || !lastExport || !lastWindow) {
+      showError(new AppError('먼저 수신율을 조회하세요.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    const group = (lastExport.groups || []).find((g) => g.id === groupId);
+    if (!group) {
+      showError(new AppError('그룹 데이터를 찾을 수 없습니다.', { status: 404, code: 'NO_GROUP' }));
+      return;
+    }
+    const rows = Array.isArray(group.rows) ? group.rows : [];
+    if (!rows.length) {
+      showError(new AppError('표시할 관측소 수신율이 없습니다.', { status: 404, code: 'NO_ROWS' }));
+      return;
+    }
+    showError(null);
+    const periodLabel = periodDisplayLabel(lastExport.year, lastExport.quarter);
+    stationRateState = {
+      groupId: group.id,
+      groupName: group.name,
+      periodLabel,
+      categories: rows.map((r) => r.station),
+      values: rows.map((r) => (r.quarterRate == null || !Number.isFinite(r.quarterRate) ? null : r.quarterRate)),
+    };
+    if (stationRateTitleEl) {
+      stationRateTitleEl.textContent = `${group.name} · ${periodLabel} 관측소별 수신율`;
+    }
+    if (stationRateLegendEl) {
+      stationRateLegendEl.value = periodCodeLabel(lastExport.quarter) + ' 수신율';
+    }
+    if (stationRateYMinEl) stationRateYMinEl.value = '0';
+    if (stationRateYMaxEl) stationRateYMaxEl.value = '100';
+    if (stationRateLabelsToggleEl) stationRateLabelsToggleEl.checked = true;
+    stationRateModalEl.removeAttribute('hidden');
+    try {
+      await renderStationRateChart();
+    } catch (e) {
+      showError(e);
+      closeStationRateModal();
+    }
+  }
+
+  async function applyStationRateChartOptions() {
+    if (!stationRateState) return;
+    const yMin = parseAxisNumber(stationRateYMinEl, 0);
+    const yMax = parseAxisNumber(stationRateYMaxEl, 100);
+    if (!(yMax > yMin)) {
+      showError(new AppError('Y축 최대값은 최소값보다 커야 합니다.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    showError(null);
+    try {
+      await renderStationRateChart();
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function saveStationRateChartImage() {
+    if (!stationRateChart || !stationRateState) {
+      showError(new AppError('저장할 차트가 없습니다.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    try {
+      const result = await stationRateChart.dataURI({ scale: 2 });
+      const uri = result && result.imgURI ? result.imgURI : null;
+      if (!uri) throw new Error('이미지 생성 실패');
+      const a = document.createElement('a');
+      const safeName = String(stationRateState.groupName || 'group').replace(/[\\/:*?"<>|]/g, '_');
+      a.href = uri;
+      a.download = `관측소별수신율_${safeName}_${stationRateState.periodLabel.replace(/\s+/g, '_')}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (e) {
+      showError(e instanceof AppError ? e : AppError.fromUnknown(e, '이미지 저장에 실패했습니다.'));
+    }
   }
 
   function openRateModal(title, queryResults, startYmd, endYmd) {
@@ -472,7 +948,7 @@
     if (scope === 'quarter') {
       startMs = lastWindow.rangeStartMs;
       endMs = lastWindow.rangeEndMs;
-      periodLabel = `${lastWindow.year} Q${lastWindow.quarter}`;
+      periodLabel = periodDisplayLabel(lastWindow.year, lastWindow.quarter);
     } else {
       const monthIdx = Number(btn.getAttribute('data-month-index'));
       const mr = lastWindow.monthRanges[monthIdx];
@@ -503,6 +979,7 @@
     if (inFlight) return;
     showError(null);
     closeRateModal();
+    closeStationRateModal();
     let win;
     try {
       win = getQuarterWindow();
@@ -515,6 +992,7 @@
     queryBtn.disabled = true;
     setLoading(true, '그룹 설정 및 가용성 조회 중…');
     resultsEl.innerHTML = '';
+    showQuarterlyResults(false);
     stationCache.clear();
     lastWindow = win;
     lastExport = null;
@@ -522,11 +1000,14 @@
 
     try {
       const doc = await GroupsAPI.load();
-      const groups = Array.isArray(doc.groups) ? doc.groups : [];
+      renderGroupPickerList(Array.isArray(doc.groups) ? doc.groups : []);
+      const groups = getSelectedGroups(Array.isArray(doc.groups) ? doc.groups : []);
+      if (groups.length === 0) {
+        throw new AppError('조회할 그룹을 하나 이상 선택하세요.', { status: 400, code: 'VALIDATION' });
+      }
       const startIso = new Date(win.rangeStartMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
       const endIso = new Date(win.rangeEndMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
       const failures = [];
-      const parts = [];
       const exportGroups = [];
 
       for (const group of groups) {
@@ -553,7 +1034,7 @@
                 member: m,
                 timespans: [],
                 epochs: epochsMap.get(key) || [],
-                monthRates: [null, null, null],
+                monthRates: win.months.map(() => null),
                 quarterRate: null,
               };
             }
@@ -567,7 +1048,7 @@
           if (!bucket) {
             bucket = {
               station: sk,
-              monthBuckets: [[], [], []],
+              monthBuckets: win.months.map(() => []),
               quarterBucket: [],
               channels: [],
             };
@@ -608,8 +1089,6 @@
           groupAvg: avg(qRates),
           rows: stationRows,
         });
-
-        parts.push(renderGroupCard(group, stationRows, win.months, `Q${win.quarter}`));
       }
 
       lastExport = {
@@ -620,7 +1099,13 @@
       };
       setExportEnabled(exportGroups.some((g) => (g.rows || []).length > 0));
 
-      resultsEl.innerHTML = parts.join('') || '<p class="no-data">표시할 그룹이 없습니다.</p>';
+      resultsEl.innerHTML = renderGroupsTabbed(
+        exportGroups,
+        win.months,
+        periodCodeLabel(win.quarter),
+        periodAvgCaption(win.quarter)
+      );
+      showQuarterlyResults(true);
       if (failures.length > 0) {
         const preview = failures.slice(0, 3).join(' | ');
         const more = failures.length > 3 ? ` 외 ${failures.length - 3}건` : '';
@@ -634,6 +1119,7 @@
     } catch (e) {
       showError(e);
       resultsEl.innerHTML = '';
+      showQuarterlyResults(false);
       lastWindow = null;
       lastExport = null;
       stationCache.clear();
@@ -647,14 +1133,52 @@
 
   fillYears();
   setExportEnabled(false);
+  showQuarterlyResults(false);
+  loadGroupPicker();
   queryBtn.addEventListener('click', runQuery);
   if (exportBtn) exportBtn.addEventListener('click', downloadExcel);
+  if (selectAllGroupsBtn) selectAllGroupsBtn.addEventListener('click', () => setAllGroupChecks(true));
+  if (deselectAllGroupsBtn) deselectAllGroupsBtn.addEventListener('click', () => setAllGroupChecks(false));
+  if (groupChecksEl) {
+    groupChecksEl.addEventListener('change', (ev) => {
+      if (ev.target && ev.target.matches && ev.target.matches('input[type="checkbox"][data-group-id]')) {
+        rememberSelectionFromDom();
+      }
+    });
+  }
+  window.addEventListener('app:groups-saved', () => {
+    loadGroupPicker();
+  });
+  window.addEventListener('app:tabchange', (ev) => {
+    if (ev.detail && ev.detail.tab === 'quarterly') loadGroupPicker();
+  });
 
   resultsEl.addEventListener('click', (ev) => {
+    const tabBtn = ev.target && ev.target.closest ? ev.target.closest('button.group-tab') : null;
+    if (tabBtn) {
+      const gid = tabBtn.getAttribute('data-group-tab');
+      if (gid) activateGroupTab(gid);
+      return;
+    }
+    const chartBtn =
+      ev.target && ev.target.closest ? ev.target.closest('button[data-action="station-rate-chart"]') : null;
+    if (chartBtn) {
+      const gid = chartBtn.getAttribute('data-group');
+      if (gid) openStationRateModal(gid);
+      return;
+    }
     const btn = ev.target && ev.target.closest ? ev.target.closest('button.rate-link') : null;
     if (!btn) return;
     showChartForClick(btn);
   });
+
+  if (stationRateApplyBtn) stationRateApplyBtn.addEventListener('click', () => applyStationRateChartOptions());
+  if (stationRateSaveBtn) stationRateSaveBtn.addEventListener('click', () => saveStationRateChartImage());
+  if (stationRateLabelsToggleEl) {
+    stationRateLabelsToggleEl.addEventListener('change', () => {
+      if (stationRateState) applyStationRateChartOptions();
+    });
+  }
 
   if (modalEl) {
     modalEl.addEventListener('click', (ev) => {
@@ -664,8 +1188,21 @@
       }
     });
   }
+  if (stationRateModalEl) {
+    stationRateModalEl.addEventListener('click', (ev) => {
+      const t = ev.target;
+      if (t && t.getAttribute && t.getAttribute('data-modal-close') != null) {
+        closeStationRateModal();
+      }
+    });
+  }
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && modalEl && !modalEl.hasAttribute('hidden')) {
+    if (ev.key !== 'Escape') return;
+    if (stationRateModalEl && !stationRateModalEl.hasAttribute('hidden')) {
+      closeStationRateModal();
+      return;
+    }
+    if (modalEl && !modalEl.hasAttribute('hidden')) {
       closeRateModal();
     }
   });
