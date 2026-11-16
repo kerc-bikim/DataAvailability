@@ -392,40 +392,44 @@
     return cleaned || 'Sheet';
   }
 
+  function rateNumberCell(rate) {
+    const v = formatRateExport(rate);
+    return v === '' ? excelCell('', 'String') : excelCell(v, 'Number');
+  }
+
+  /** 화면 표의 평균 행과 같은 값. 각 열은 관측소 수신율의 평균이다. */
+  function averageRateCells(rows, monthCount) {
+    const list = rows || [];
+    let cells = '';
+    for (let i = 0; i < monthCount; i++) {
+      cells += rateNumberCell(columnAvg(list, (row) => row.monthRates && row.monthRates[i]));
+    }
+    cells += rateNumberCell(columnAvg(list, (row) => row.quarterRate));
+    return cells;
+  }
+
+  function stationRateCells(row) {
+    return (
+      (row.monthRates || []).map((r) => rateNumberCell(r)).join('') + rateNumberCell(row.quarterRate)
+    );
+  }
+
   function buildExcelXml(payload) {
     const qLabel = periodCodeLabel(payload.quarter);
     const monthHeaders = payload.months.map((m) => `${m}월`);
     const worksheets = payload.groups.map((g) => {
+      const rows = g.rows || [];
       const headerCells =
         excelCell('관측소', 'String') +
         monthHeaders.map((h) => excelCell(h, 'String')).join('') +
         excelCell(qLabel, 'String');
-      const dataRows = (g.rows || [])
-        .map((row) => {
-          const cells =
-            excelCell(row.station, 'String') +
-            (row.monthRates || [])
-              .map((r) => {
-                const v = formatRateExport(r);
-                return v === '' ? excelCell('', 'String') : excelCell(v, 'Number');
-              })
-              .join('') +
-            (() => {
-              const v = formatRateExport(row.quarterRate);
-              return v === '' ? excelCell('', 'String') : excelCell(v, 'Number');
-            })();
-          return `<Row>${cells}</Row>`;
-        })
+      const dataRows = rows
+        .map((row) => `<Row>${excelCell(row.station, 'String')}${stationRateCells(row)}</Row>`)
         .join('');
       const avgRow =
-        `<Row>` +
-        excelCell('그룹 평균', 'String') +
-        payload.months.map(() => excelCell('', 'String')).join('') +
-        (() => {
-          const v = formatRateExport(g.groupAvg);
-          return v === '' ? excelCell('', 'String') : excelCell(v, 'Number');
-        })() +
-        `</Row>`;
+        rows.length > 0
+          ? `<Row>${excelCell('평균', 'String')}${averageRateCells(rows, payload.months.length)}</Row>`
+          : '';
       const meta =
         `<Row>${excelCell(`연도: ${payload.year}`, 'String')}</Row>` +
         `<Row>${excelCell(`기간: ${qLabel}`, 'String')}</Row>` +
@@ -436,42 +440,30 @@
         `<Table>` +
         meta +
         `<Row>${headerCells}</Row>` +
-        dataRows +
         avgRow +
+        dataRows +
         `</Table>` +
         `</Worksheet>`
       );
     });
 
-    // 요약 시트: 전 그룹 한눈에
+    // 요약 시트: 그룹마다 화면과 같은 평균 행 뒤에 관측소 행
     const summaryHeader =
       excelCell('그룹', 'String') +
       excelCell('관측소', 'String') +
       monthHeaders.map((h) => excelCell(h, 'String')).join('') +
-      excelCell(qLabel, 'String') +
-      excelCell('그룹평균', 'String');
+      excelCell(qLabel, 'String');
     const summaryRows = [];
     payload.groups.forEach((g) => {
-      (g.rows || []).forEach((row) => {
+      const rows = g.rows || [];
+      if (rows.length > 0) {
         summaryRows.push(
-          `<Row>` +
-            excelCell(g.name, 'String') +
-            excelCell(row.station, 'String') +
-            (row.monthRates || [])
-              .map((r) => {
-                const v = formatRateExport(r);
-                return v === '' ? excelCell('', 'String') : excelCell(v, 'Number');
-              })
-              .join('') +
-            (() => {
-              const v = formatRateExport(row.quarterRate);
-              return v === '' ? excelCell('', 'String') : excelCell(v, 'Number');
-            })() +
-            (() => {
-              const v = formatRateExport(g.groupAvg);
-              return v === '' ? excelCell('', 'String') : excelCell(v, 'Number');
-            })() +
-            `</Row>`
+          `<Row>${excelCell(g.name, 'String')}${excelCell('평균', 'String')}${averageRateCells(rows, payload.months.length)}</Row>`
+        );
+      }
+      rows.forEach((row) => {
+        summaryRows.push(
+          `<Row>${excelCell(g.name, 'String')}${excelCell(row.station, 'String')}${stationRateCells(row)}</Row>`
         );
       });
     });
