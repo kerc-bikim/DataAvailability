@@ -96,10 +96,10 @@
     mainErrorEl.classList.toggle('visible', !!e.message);
   }
 
-  function setLoading(on) {
+  function setLoading(on, text) {
     AppState.setLoading(on);
     if (!loadingEl) return;
-    loadingEl.textContent = on ? '조회 중…' : '';
+    loadingEl.textContent = on ? text || '조회 중…' : '';
     loadingEl.classList.toggle('visible', on);
   }
 
@@ -303,32 +303,143 @@
         channel: nslc.channel,
       });
     });
-    await Promise.all(
-      list.map(async (nslc) => {
-        try {
-          const params = {
-            network: nslc.network,
-            station: nslc.station,
-            location: nslc.location, // '' → API에서 '--'로 전송
-          };
-          if (nslc.channel) params.channel = nslc.channel;
-          const xmlText = await FDSNWS.station(params);
-          const channels = FDSNWS.parseStationXML(xmlText);
-          channels.forEach((c) => {
-            if (!c || typeof c !== 'object') return;
-            pushEpoch(
-              map,
-              nslcKey(c.network, c.station, c.location, c.channel),
-              stationEpochMs(c.startDate),
-              stationEpochMs(c.endDate)
-            );
-          });
-        } catch (err) {
-          console.warn('fetchStationEpochsMap fallback (no epochs)', nslc, err && err.message);
-        }
-      })
-    );
+    const jobs = FdsnBatch.buildJobs(list.filter((m) => FdsnBatch.isUsableMember(m)));
+    await FdsnBatch.runPool(jobs, FdsnBatch.DEFAULT_CONCURRENCY, async (job) => {
+      const wanted = new Set(job.members.map((m) => nslcKey(m.network, m.station, m.location, m.channel)));
+      try {
+        const xmlText = await FDSNWS.station({
+          network: job.network,
+          station: job.stations.join(','),
+          location: job.location,
+          channel: job.channels.join(','),
+        });
+        const channels = FDSNWS.parseStationXML(xmlText);
+        channels.forEach((c) => {
+          if (!c || typeof c !== 'object') return;
+          const key = nslcKey(c.network, c.station, c.location, c.channel);
+          if (!wanted.has(key)) return;
+          pushEpoch(map, key, stationEpochMs(c.startDate), stationEpochMs(c.endDate));
+        });
+      } catch (err) {
+        await FdsnBatch.runPool(job.members, 6, async (nslc) => {
+          try {
+            const params = {
+              network: nslc.network,
+              station: nslc.station,
+              location: nslc.location,
+            };
+            if (nslc.channel) params.channel = nslc.channel;
+            const xmlText = await FDSNWS.station(params);
+            const channels = FDSNWS.parseStationXML(xmlText);
+            channels.forEach((c) => {
+              if (!c || typeof c !== 'object') return;
+              pushEpoch(
+                map,
+                nslcKey(c.network, c.station, c.location, c.channel),
+                stationEpochMs(c.startDate),
+                stationEpochMs(c.endDate)
+              );
+            });
+          } catch (oneErr) {
+            console.warn('fetchStationEpochsMap fallback (no epochs)', nslc, oneErr && oneErr.message);
+          }
+        });
+        console.warn('fetchStationEpochsMap batch failed; retried per channel', err && err.message);
+      }
+    });
     return map;
+  }
+
+  async function queryOneAvailability(nslc, startStr, endStr) {
+    const data = await FDSNWS.query({
+      network: nslc.network,
+      station: nslc.station,
+      location: nslc.location,
+      channel: nslc.channel,
+      start: startStr,
+      end: endStr,
+    });
+    const list = data.datasources || [];
+    return list.length === 0 ? [emptyAvailabilityDatasource(nslc)] : list;
+  }
+
+  /** 선택 채널의 가용성을 네트워크·location 묶음으로 조회하고, 선택 순서를 유지한다. */
+  async function fetchAvailabilityRows(toQuery, startStr, endStr) {
+    const buckets = new Map();
+    const unique = [];
+    const seen = new Set();
+    for (const nslc of toQuery) {
+      const key = nslcKey(nslc.network, nslc.station, nslc.location, nslc.channel);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!FdsnBatch.isUsableMember(nslc)) {
+        buckets.set(key, {
+          ok: false,
+          nslc,
+          rows: [emptyAvailabilityDatasource(nslc)],
+          error: new AppError('채널 정보가 올바르지 않습니다.', { status: 400, code: 'VALIDATION' }),
+        });
+        continue;
+      }
+      unique.push(nslc);
+      buckets.set(key, { ok: true, nslc, rows: [emptyAvailabilityDatasource(nslc)] });
+    }
+    const jobs = FdsnBatch.buildJobs(unique);
+    await FdsnBatch.runPool(jobs, FdsnBatch.DEFAULT_CONCURRENCY, async (job) => {
+      const wanted = new Set(job.members.map((m) => nslcKey(m.network, m.station, m.location, m.channel)));
+      try {
+        const data = await FDSNWS.query({
+          network: job.network,
+          station: job.stations.join(','),
+          location: job.location,
+          channel: job.channels.join(','),
+          start: startStr,
+          end: endStr,
+        });
+        const grouped = new Map();
+        for (const ds of data.datasources || []) {
+          const key = nslcKey(ds.network, ds.station, ds.location, ds.channel);
+          if (!wanted.has(key)) continue;
+          if (!grouped.has(key)) grouped.set(key, []);
+          grouped.get(key).push(ds);
+        }
+        job.members.forEach((m) => {
+          const key = nslcKey(m.network, m.station, m.location, m.channel);
+          const rows = grouped.get(key);
+          buckets.set(key, {
+            ok: true,
+            nslc: m,
+            rows: rows && rows.length ? rows : [emptyAvailabilityDatasource(m)],
+          });
+        });
+      } catch (err) {
+        console.warn('availability batch failed; retrying per channel', err && err.message);
+        await FdsnBatch.runPool(job.members, 6, async (m) => {
+          const key = nslcKey(m.network, m.station, m.location, m.channel);
+          try {
+            buckets.set(key, { ok: true, nslc: m, rows: await queryOneAvailability(m, startStr, endStr) });
+          } catch (oneErr) {
+            const ae = oneErr instanceof AppError ? oneErr : AppError.fromUnknown(oneErr, 'Query 실패');
+            buckets.set(key, { ok: false, nslc: m, rows: [emptyAvailabilityDatasource(m)], error: ae });
+          }
+        });
+      }
+    });
+
+    const results = [];
+    const failures = [];
+    for (const nslc of toQuery) {
+      const key = nslcKey(nslc.network, nslc.station, nslc.location, nslc.channel);
+      const item = buckets.get(key);
+      if (!item) continue;
+      item.rows.forEach((ds) => results.push(ds));
+      if (!item.ok) {
+        failures.push(
+          `${nslc.network}.${nslc.station}.${AvailTime.locationLabel(nslc.location)}.${nslc.channel}: ${item.error.message}`
+        );
+      }
+    }
+    return { results, failures };
   }
 
   function emptyAvailabilityDatasource(nslc) {
@@ -386,12 +497,10 @@
     if (toQuery.length === 0) return;
 
     setInFlight(true);
-    setLoading(true);
+    setLoading(true, `채널 ${toQuery.length}개 묶음 조회 중…`);
     AppState.setQueryResults([]);
     const startStr = range.start + 'T00:00:00';
     const endStr = AvailTime.utcExclusiveEndIso(range.end);
-    const results = [];
-    const failures = [];
     try {
       let stationEpochsMap;
       try {
@@ -401,37 +510,9 @@
         stationEpochsMap = new Map();
       }
 
-      const settled = await Promise.all(
-        toQuery.map(async (nslc) => {
-          try {
-            const data = await FDSNWS.query({
-              network: nslc.network,
-              station: nslc.station,
-              location: nslc.location,
-              channel: nslc.channel,
-              start: startStr,
-              end: endStr,
-            });
-            const list = data.datasources || [];
-            if (list.length === 0) {
-              return { ok: true, rows: [emptyAvailabilityDatasource(nslc)] };
-            }
-            return { ok: true, rows: list };
-          } catch (err) {
-            const ae = err instanceof AppError ? err : AppError.fromUnknown(err, 'Query 실패');
-            return { ok: false, rows: [emptyAvailabilityDatasource(nslc)], error: ae, nslc };
-          }
-        })
-      );
-
-      for (const item of settled) {
-        item.rows.forEach((ds) => results.push(ds));
-        if (!item.ok) {
-          failures.push(
-            `${item.nslc.network}.${item.nslc.station}.${AvailTime.locationLabel(item.nslc.location)}.${item.nslc.channel}: ${item.error.message}`
-          );
-        }
-      }
+      const availability = await fetchAvailabilityRows(toQuery, startStr, endStr);
+      const results = availability.results;
+      const failures = availability.failures;
 
       mergeStationEpochsIntoResults(results, stationEpochsMap);
       if (failures.length > 0) {

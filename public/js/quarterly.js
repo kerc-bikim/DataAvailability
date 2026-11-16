@@ -162,41 +162,64 @@
     return Number.isNaN(t) ? null : t;
   }
 
+  function memberKey(m) {
+    return FdsnBatch.memberKey(m);
+  }
+
+  async function fetchEpochsOne(member) {
+    const key = memberKey(member);
+    try {
+      const xml = await FDSNWS.station({
+        network: member.network,
+        station: member.station,
+        location: AvailTime.normalizeLocation(member.location),
+        channel: member.channel,
+      });
+      const channels = FDSNWS.parseStationXML(xml);
+      const epochs = [];
+      channels.forEach((c) => {
+        const k = memberKey(c);
+        if (k !== key) return;
+        if (c.startDate == null && c.endDate == null) return;
+        epochs.push({ startMs: stationEpochMs(c.startDate), endMs: stationEpochMs(c.endDate) });
+      });
+      return epochs;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /** 네트워크·location 단위로 Station XML을 묶어 가져온다. 실패 묶음만 채널별 조회로 되돌린다. */
   async function fetchEpochsForMembers(members) {
     const map = new Map();
-    const unique = [];
+    const usable = [];
     const seen = new Set();
-    for (const m of members) {
-      const key = [m.network, m.station, AvailTime.normalizeLocation(m.location), m.channel].join('|');
+    for (const m of members || []) {
+      if (!FdsnBatch.isUsableMember(m)) continue;
+      const key = memberKey(m);
       if (seen.has(key)) continue;
       seen.add(key);
-      unique.push(m);
+      usable.push(m);
+      map.set(key, []);
     }
-    await Promise.all(
-      unique.map(async (m) => {
-        const key = [m.network, m.station, AvailTime.normalizeLocation(m.location), m.channel].join('|');
-        try {
-          const params = {
-            network: m.network,
-            station: m.station,
-            location: AvailTime.normalizeLocation(m.location),
-            channel: m.channel,
-          };
-          const xml = await FDSNWS.station(params);
-          const channels = FDSNWS.parseStationXML(xml);
-          const epochs = [];
-          channels.forEach((c) => {
-            const k = [c.network, c.station, AvailTime.normalizeLocation(c.location), c.channel].join('|');
-            if (k !== key) return;
-            if (c.startDate == null && c.endDate == null) return;
-            epochs.push({ startMs: stationEpochMs(c.startDate), endMs: stationEpochMs(c.endDate) });
-          });
-          map.set(key, epochs);
-        } catch (_) {
-          map.set(key, []);
-        }
-      })
-    );
+    const jobs = FdsnBatch.buildJobs(usable);
+    await FdsnBatch.runPool(jobs, FdsnBatch.DEFAULT_CONCURRENCY, async (job) => {
+      const wanted = new Set(job.members.map((m) => memberKey(m)));
+      try {
+        const xml = await FDSNWS.station({
+          network: job.network,
+          station: job.stations.join(','),
+          location: job.location,
+          channel: job.channels.join(','),
+        });
+        const indexed = FdsnBatch.indexEpochs(FDSNWS.parseStationXML(xml), wanted);
+        wanted.forEach((key) => map.set(key, indexed.get(key) || []));
+      } catch (_) {
+        await FdsnBatch.runPool(job.members, 6, async (m) => {
+          map.set(memberKey(m), await fetchEpochsOne(m));
+        });
+      }
+    });
     return map;
   }
 
@@ -525,14 +548,57 @@
       start: startIso,
       end: endIso,
     });
-    const list = data.datasources || [];
-    const timespans = [];
-    list.forEach((ds) => {
-      if (Array.isArray(ds.timespans)) {
-        for (const span of ds.timespans) timespans.push(span);
+    const indexed = FdsnBatch.indexDatasources(data.datasources, new Set([memberKey(member)]));
+    return indexed.get(memberKey(member)) || [];
+  }
+
+  /**
+   * 선택 채널의 가용성을 묶음으로 조회한다.
+   * @returns {Promise<{ timespans: Map<string, Array>, failures: string[], failed: Set<string> }>}
+   */
+  async function fetchAvailabilityForMembers(members, startIso, endIso) {
+    const timespans = new Map();
+    const failures = [];
+    const failed = new Set();
+    const usable = [];
+    const seen = new Set();
+    for (const m of members || []) {
+      if (!FdsnBatch.isUsableMember(m)) continue;
+      const key = memberKey(m);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      usable.push(m);
+      timespans.set(key, []);
+    }
+    const jobs = FdsnBatch.buildJobs(usable);
+    await FdsnBatch.runPool(jobs, FdsnBatch.DEFAULT_CONCURRENCY, async (job) => {
+      const wanted = new Set(job.members.map((m) => memberKey(m)));
+      try {
+        const data = await FDSNWS.query({
+          network: job.network,
+          station: job.stations.join(','),
+          location: job.location,
+          channel: job.channels.join(','),
+          start: startIso,
+          end: endIso,
+        });
+        const indexed = FdsnBatch.indexDatasources(data.datasources, wanted);
+        wanted.forEach((key) => timespans.set(key, indexed.get(key) || []));
+      } catch (_) {
+        await FdsnBatch.runPool(job.members, 6, async (m) => {
+          const key = memberKey(m);
+          try {
+            timespans.set(key, await queryMemberAvailability(m, startIso, endIso));
+          } catch (err) {
+            const ae = err instanceof AppError ? err : AppError.fromUnknown(err);
+            failures.push(`${AvailTime.nslcLabel(m.network, m.station, m.location, m.channel)}: ${ae.message}`);
+            failed.add(key);
+            timespans.set(key, []);
+          }
+        });
       }
     });
-    return timespans;
+    return { timespans, failures, failed, requests: jobs.length };
   }
 
   function rateButtonHtml(rate, attrs) {
@@ -555,7 +621,7 @@
     return avg(rows.map(pick).filter((n) => n != null && Number.isFinite(n)));
   }
 
-  function avgCellHtml(rate, attrs) {
+  function avgCellHtml(rate, attrs, title) {
     const label = formatRate(rate);
     const cls = ['avg-cell', 'rate-click', rateClass(rate)].filter(Boolean).join(' ');
     if (rate == null || !Number.isFinite(rate)) {
@@ -564,9 +630,10 @@
     const attrStr = Object.keys(attrs)
       .map((k) => `${k}="${DomEscape.escapeAttr(String(attrs[k]))}"`)
       .join(' ');
+    const tip = title || '관측소별 차트';
     return (
       `<td class="${cls}">` +
-      `<button type="button" class="rate-link" data-action="station-rate-chart" ${attrStr} title="관측소별 차트">${DomEscape.escapeHtml(label)}</button>` +
+      `<button type="button" class="rate-link" data-action="station-rate-chart" ${attrStr} title="${DomEscape.escapeAttr(tip)}">${DomEscape.escapeHtml(label)}</button>` +
       `</td>`
     );
   }
@@ -586,17 +653,25 @@
     } else {
       const monthAvgCells = monthLabels
         .map((_, monthIdx) =>
-          avgCellHtml(columnAvg(stationRows, (row) => row.monthRates && row.monthRates[monthIdx]), {
-            'data-group': group.id,
-            'data-scope': 'month',
-            'data-month-index': monthIdx,
-          })
+          avgCellHtml(
+            columnAvg(stationRows, (row) => row.monthRates && row.monthRates[monthIdx]),
+            {
+              'data-group': group.id,
+              'data-scope': 'month',
+              'data-month-index': monthIdx,
+            },
+            '해당 월 가용성 타임라인'
+          )
         )
         .join('');
-      const periodAvgCell = avgCellHtml(columnAvg(stationRows, (row) => row.quarterRate), {
-        'data-group': group.id,
-        'data-scope': 'quarter',
-      });
+      const periodAvgCell = avgCellHtml(
+        columnAvg(stationRows, (row) => row.quarterRate),
+        {
+          'data-group': group.id,
+          'data-scope': 'quarter',
+        },
+        '해당 기간 가용성 타임라인'
+      );
       const avgRow = `<tr class="rate-avg-row"><th scope="row">평균</th>${monthAvgCells}${periodAvgCell}</tr>`;
       const stationRowsHtml = stationRows
         .map((row) => {
@@ -964,6 +1039,66 @@
     }
   }
 
+  function channelsForGroup(groupId) {
+    const out = [];
+    const prefix = `${groupId}|`;
+    stationCache.forEach((entry, key) => {
+      if (String(key).slice(0, prefix.length) !== prefix) return;
+      (entry.channels || []).forEach((ch) => out.push(ch));
+    });
+    return out;
+  }
+
+  /** 월·분기 평균 클릭: 그룹 전체 채널을 가용성 타임라인으로 연다. */
+  function openGroupAvailability(groupId, scope, monthIndex) {
+    if (!lastWindow || !lastExport) {
+      showError(new AppError('먼저 수신율을 조회하세요.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    const group = (lastExport.groups || []).find((g) => g.id === groupId);
+    if (!group) {
+      showError(new AppError('그룹 데이터를 찾을 수 없습니다.', { status: 404, code: 'NO_GROUP' }));
+      return;
+    }
+    let startMs;
+    let endMs;
+    let periodLabel;
+    if (scope === 'month') {
+      const mr = lastWindow.monthRanges[monthIndex];
+      if (!mr) {
+        showError(new AppError('월 정보가 올바르지 않습니다.', { status: 400, code: 'VALIDATION' }));
+        return;
+      }
+      startMs = mr.startMs;
+      endMs = mr.endMs;
+      periodLabel = `${lastWindow.year}-${pad2(mr.month)}`;
+    } else {
+      startMs = lastWindow.rangeStartMs;
+      endMs = lastWindow.rangeEndMs;
+      periodLabel = periodDisplayLabel(lastWindow.year, lastWindow.quarter);
+    }
+    const channels = channelsForGroup(groupId);
+    if (!channels.length) {
+      showError(new AppError('해당 그룹 차트 데이터가 없습니다. 다시 조회하세요.', { status: 404, code: 'NO_CACHE' }));
+      return;
+    }
+    const queryResults = channels.map((ch) => ({
+      network: ch.member.network,
+      station: ch.member.station,
+      location: AvailTime.locationLabel(ch.member.location),
+      channel: ch.member.channel,
+      timespans: ch.timespans || [],
+      stationEpochs: ch.epochs || [],
+    }));
+    closeStationRateModal();
+    openRateModal(
+      `${group.name} · ${periodLabel} 가용성`,
+      queryResults,
+      msToYmd(startMs),
+      exclusiveEndToInclusiveYmd(endMs)
+    );
+  }
+
   function openRateModal(title, queryResults, startYmd, endYmd) {
     if (!modalEl || !modalChartEl) return;
     if (modalTitleEl) modalTitleEl.textContent = title;
@@ -1060,37 +1195,49 @@
       const endIso = new Date(win.rangeEndMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
       const failures = [];
       const exportGroups = [];
+      const uniqueMembers = [];
+      const seenMembers = new Set();
+      for (const group of groups) {
+        for (const m of group.members || []) {
+          if (!FdsnBatch.isUsableMember(m)) {
+            failures.push(`${AvailTime.nslcLabel(m && m.network, m && m.station, m && m.location, m && m.channel)}: 채널 정보가 올바르지 않습니다.`);
+            continue;
+          }
+          const key = memberKey(m);
+          if (seenMembers.has(key)) continue;
+          seenMembers.add(key);
+          uniqueMembers.push(m);
+        }
+      }
+      const batchJobs = FdsnBatch.buildJobs(uniqueMembers);
+      setLoading(true, `관측소 정보 묶음 조회 중… (채널 ${uniqueMembers.length}, 요청 ${batchJobs.length})`);
+      const epochsMap = await fetchEpochsForMembers(uniqueMembers);
+      setLoading(true, `가용성 묶음 조회 중… (채널 ${uniqueMembers.length}, 요청 ${batchJobs.length})`);
+      const availability = await fetchAvailabilityForMembers(uniqueMembers, startIso, endIso);
+      failures.push(...availability.failures);
 
       for (const group of groups) {
         const members = Array.isArray(group.members) ? group.members : [];
-        setLoading(true, `${group.name} 조회 중… (${members.length}채널)`);
-        const epochsMap = await fetchEpochsForMembers(members);
-
-        const channelResults = await Promise.all(
-          members.map(async (m) => {
-            const key = [m.network, m.station, AvailTime.normalizeLocation(m.location), m.channel].join('|');
-            try {
-              const timespans = await queryMemberAvailability(m, startIso, endIso);
-              const epochs = epochsMap.get(key) || [];
-              const monthRates = win.monthRanges.map((mr) =>
-                rateForTimespans(timespans, epochs, mr.startMs, mr.endMs)
-              );
-              const quarterRate = rateForTimespans(timespans, epochs, win.rangeStartMs, win.rangeEndMs);
-              return { ok: true, member: m, timespans, epochs, monthRates, quarterRate };
-            } catch (err) {
-              const ae = err instanceof AppError ? err : AppError.fromUnknown(err);
-              failures.push(`${AvailTime.nslcLabel(m.network, m.station, m.location, m.channel)}: ${ae.message}`);
-              return {
-                ok: false,
-                member: m,
-                timespans: [],
-                epochs: epochsMap.get(key) || [],
-                monthRates: win.months.map(() => null),
-                quarterRate: null,
-              };
-            }
-          })
-        );
+        const channelResults = members.map((m) => {
+          const key = FdsnBatch.isUsableMember(m) ? memberKey(m) : '';
+          const timespans = key ? availability.timespans.get(key) || [] : [];
+          const epochs = key ? epochsMap.get(key) || [] : [];
+          if (!key || availability.failed.has(key)) {
+            return {
+              ok: false,
+              member: m,
+              timespans: [],
+              epochs,
+              monthRates: win.months.map(() => null),
+              quarterRate: null,
+            };
+          }
+          const monthRates = win.monthRanges.map((mr) =>
+            rateForTimespans(timespans, epochs, mr.startMs, mr.endMs)
+          );
+          const quarterRate = rateForTimespans(timespans, epochs, win.rangeStartMs, win.rangeEndMs);
+          return { ok: true, member: m, timespans, epochs, monthRates, quarterRate };
+        });
 
         const byStation = new Map();
         channelResults.forEach((cr) => {
@@ -1217,6 +1364,10 @@
       const gid = chartBtn.getAttribute('data-group');
       const scope = chartBtn.getAttribute('data-scope') || 'quarter';
       const monthIndex = Number(chartBtn.getAttribute('data-month-index'));
+      if (gid && (scope === 'month' || chartBtn.getAttribute('data-scope') === 'quarter')) {
+        openGroupAvailability(gid, scope, monthIndex);
+        return;
+      }
       if (gid) {
         openStationRateModal(gid, {
           scope,
