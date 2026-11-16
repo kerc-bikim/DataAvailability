@@ -551,6 +551,26 @@
     );
   }
 
+  function columnAvg(rows, pick) {
+    return avg(rows.map(pick).filter((n) => n != null && Number.isFinite(n)));
+  }
+
+  function avgCellHtml(rate, attrs) {
+    const label = formatRate(rate);
+    const cls = ['avg-cell', 'rate-click', rateClass(rate)].filter(Boolean).join(' ');
+    if (rate == null || !Number.isFinite(rate)) {
+      return `<td class="${cls}">${DomEscape.escapeHtml(label)}</td>`;
+    }
+    const attrStr = Object.keys(attrs)
+      .map((k) => `${k}="${DomEscape.escapeAttr(String(attrs[k]))}"`)
+      .join(' ');
+    return (
+      `<td class="${cls}">` +
+      `<button type="button" class="rate-link" data-action="station-rate-chart" ${attrStr} title="관측소별 차트">${DomEscape.escapeHtml(label)}</button>` +
+      `</td>`
+    );
+  }
+
   function renderGroupPanel(group, stationRows, monthLabels, quarterLabel, avgCaption, active) {
     const qRates = stationRows.map((r) => r.quarterRate).filter((n) => n != null);
     const groupAvg = avg(qRates);
@@ -564,29 +584,41 @@
       body =
         `<tbody><tr><td colspan="${colCount}" class="no-data">그룹에 등록된 채널이 없습니다. 그룹 설정 탭에서 추가하세요.</td></tr></tbody>`;
     } else {
-      body =
-        '<tbody>' +
-        stationRows
-          .map((row) => {
-            const cells = row.monthRates
-              .map((rate, monthIdx) =>
-                rateButtonHtml(rate, {
-                  'data-group': group.id,
-                  'data-station': row.station,
-                  'data-scope': 'month',
-                  'data-month-index': monthIdx,
-                })
-              )
-              .join('');
-            const qCell = rateButtonHtml(row.quarterRate, {
-              'data-group': group.id,
-              'data-station': row.station,
-              'data-scope': 'quarter',
-            });
-            return `<tr><td>${DomEscape.escapeHtml(row.station)}</td>${cells}${qCell}</tr>`;
+      const monthAvgCells = monthLabels
+        .map((_, monthIdx) =>
+          avgCellHtml(columnAvg(stationRows, (row) => row.monthRates && row.monthRates[monthIdx]), {
+            'data-group': group.id,
+            'data-scope': 'month',
+            'data-month-index': monthIdx,
           })
-          .join('') +
-        '</tbody>';
+        )
+        .join('');
+      const periodAvgCell = avgCellHtml(columnAvg(stationRows, (row) => row.quarterRate), {
+        'data-group': group.id,
+        'data-scope': 'quarter',
+      });
+      const avgRow = `<tr class="rate-avg-row"><th scope="row">평균</th>${monthAvgCells}${periodAvgCell}</tr>`;
+      const stationRowsHtml = stationRows
+        .map((row) => {
+          const cells = row.monthRates
+            .map((rate, monthIdx) =>
+              rateButtonHtml(rate, {
+                'data-group': group.id,
+                'data-station': row.station,
+                'data-scope': 'month',
+                'data-month-index': monthIdx,
+              })
+            )
+            .join('');
+          const qCell = rateButtonHtml(row.quarterRate, {
+            'data-group': group.id,
+            'data-station': row.station,
+            'data-scope': 'quarter',
+          });
+          return `<tr><td>${DomEscape.escapeHtml(row.station)}</td>${cells}${qCell}</tr>`;
+        })
+        .join('');
+      body = `<tbody>${avgRow}${stationRowsHtml}</tbody>`;
     }
     const avgText =
       groupAvg == null
@@ -834,7 +866,8 @@
     await stationRateChart.render();
   }
 
-  async function openStationRateModal(groupId) {
+  async function openStationRateModal(groupId, opts) {
+    const options = opts || {};
     if (!stationRateModalEl || !lastExport || !lastWindow) {
       showError(new AppError('먼저 수신율을 조회하세요.', { status: 400, code: 'VALIDATION' }));
       return;
@@ -850,19 +883,37 @@
       return;
     }
     showError(null);
-    const periodLabel = periodDisplayLabel(lastExport.year, lastExport.quarter);
+    const scope = options.scope === 'month' ? 'month' : 'quarter';
+    const monthIndex = Number(options.monthIndex);
+    const month = scope === 'month' && lastExport.months ? lastExport.months[monthIndex] : null;
+    if (scope === 'month' && (month == null || !Number.isFinite(Number(month)))) {
+      showError(new AppError('월 정보가 올바르지 않습니다.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    const periodLabel =
+      scope === 'month'
+        ? `${lastExport.year}-${pad2(month)}`
+        : periodDisplayLabel(lastExport.year, lastExport.quarter);
+    const legendName = scope === 'month' ? `${month}월 수신율` : `${periodCodeLabel(lastExport.quarter)} 수신율`;
+    const values =
+      scope === 'month'
+        ? rows.map((r) => {
+            const v = r.monthRates && r.monthRates[monthIndex];
+            return v == null || !Number.isFinite(v) ? null : v;
+          })
+        : rows.map((r) => (r.quarterRate == null || !Number.isFinite(r.quarterRate) ? null : r.quarterRate));
     stationRateState = {
       groupId: group.id,
       groupName: group.name,
       periodLabel,
       categories: rows.map((r) => r.station),
-      values: rows.map((r) => (r.quarterRate == null || !Number.isFinite(r.quarterRate) ? null : r.quarterRate)),
+      values,
     };
     if (stationRateTitleEl) {
       stationRateTitleEl.textContent = `${group.name} · ${periodLabel} 관측소별 수신율`;
     }
     if (stationRateLegendEl) {
-      stationRateLegendEl.value = periodCodeLabel(lastExport.quarter) + ' 수신율';
+      stationRateLegendEl.value = legendName;
     }
     if (stationRateYMinEl) stationRateYMinEl.value = '0';
     if (stationRateYMaxEl) stationRateYMaxEl.value = '100';
@@ -1164,7 +1215,14 @@
       ev.target && ev.target.closest ? ev.target.closest('button[data-action="station-rate-chart"]') : null;
     if (chartBtn) {
       const gid = chartBtn.getAttribute('data-group');
-      if (gid) openStationRateModal(gid);
+      const scope = chartBtn.getAttribute('data-scope') || 'quarter';
+      const monthIndex = Number(chartBtn.getAttribute('data-month-index'));
+      if (gid) {
+        openStationRateModal(gid, {
+          scope,
+          monthIndex: Number.isFinite(monthIndex) ? monthIndex : undefined,
+        });
+      }
       return;
     }
     const btn = ev.target && ev.target.closest ? ev.target.closest('button.rate-link') : null;

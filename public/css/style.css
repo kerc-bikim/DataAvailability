@@ -716,6 +716,17 @@ button.btn-danger,
   color: #475569;
 }
 
+.summary-table tr.rate-avg-row th,
+.summary-table tr.rate-avg-row td {
+  background: #eff6ff;
+  font-weight: 700;
+}
+
+.summary-table tr.rate-avg-row:hover td,
+.summary-table tr.rate-avg-row:hover th {
+  background: #dbeafe;
+}
+
 .summary-table tbody tr:hover {
   background: var(--primary-soft);
 }
