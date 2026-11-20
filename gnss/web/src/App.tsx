@@ -242,14 +242,16 @@ export default function App() {
 
   return (
     <div className="container">
-      <div className="app-shell-top">
+      <div className="app-shell-top mode-gnss">
         <header className="app-header">
           <h1>관측 가용성</h1>
           <p className="subtitle">지진파(FDSNWS)와 GNSS 수신율을 한 화면에서 조회합니다.</p>
         </header>
         <nav className="product-nav" aria-label="관측 종류">
-          <a className="product-link" href="/">지진(FDSNWS)</a>
-          <a className="product-link active" href="/gnss/" aria-current="page">
+          <a className="product-link product-link-fdsn" href="/">
+            지진(FDSNWS)
+          </a>
+          <a className="product-link product-link-gnss active" href="/gnss/" aria-current="page">
             GNSS
           </a>
         </nav>
