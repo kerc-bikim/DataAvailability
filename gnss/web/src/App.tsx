@@ -53,7 +53,6 @@ export default function App() {
   const [rows, setRows] = useState<StationRow[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [fetched, setFetched] = useState(false)
   const [searched, setSearched] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<'query' | 'groups'>('query')
@@ -99,12 +98,12 @@ export default function App() {
     const parsed = toQuery(applied)
     if (!parsed.ok) {
       setLoading(false)
-      setFetched(true)
       setError(parsed.message)
       setRows([])
       return
     }
     const controller = new AbortController()
+    setRows([])
     setLoading(true)
     setError(null)
     const params = parsed.params
@@ -121,7 +120,6 @@ export default function App() {
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false)
-          setFetched(true)
         }
       }
     })()
@@ -134,14 +132,13 @@ export default function App() {
   )
   const startIso = demo ? DEMO_START : fromUtcInput(applied.start)
   const endIso = demo ? DEMO_END : fromUtcInput(applied.end)
-  const showEmpty = !demo && !loading && error == null && fetched && shownRows.length === 0
+  const showResults = shownRows.length > 0 && Boolean(startIso && endIso)
 
   function onSearch() {
     const stations = stationsInGroups(groups, selectedGroupIds)
     if (stations.length === 0) {
       setDemo(false)
       setLoading(false)
-      setFetched(true)
       setRows([])
       setChart(null)
       setError('조회할 그룹을 선택하세요. 그룹이 없으면 그룹 설정에서 먼저 등록하세요.')
@@ -266,11 +263,11 @@ export default function App() {
       <div className="app-shell-top mode-gnss">
         <header className="app-header">
           <h1>관측 가용성</h1>
-          <p className="subtitle">지진파(FDSNWS)와 GNSS 수신율을 한 화면에서 조회합니다.</p>
+          <p className="subtitle">지진/공중음파와 GNSS 수신율 조회합니다.</p>
         </header>
         <nav className="product-nav" aria-label="관측 종류">
           <a className="product-link product-link-fdsn" href="/">
-            지진(FDSNWS)
+            지진/공중음파
           </a>
           <a className="product-link product-link-gnss active" href="/gnss/" aria-current="page">
             GNSS
@@ -332,8 +329,8 @@ export default function App() {
       )}
       {tab === 'query' && error && <p className="error">{error}</p>}
       {tab === 'query' && loading && <p className="status">조회 중…</p>}
-      {tab === 'query' && showEmpty && <EmptyState />}
-      {tab === 'query' && shownRows.length > 0 && startIso && endIso && (
+      {tab === 'query' && !showResults && <EmptyState />}
+      {tab === 'query' && showResults && startIso && endIso && (
         <div className="results">
           <StationTable
             rows={shownRows}

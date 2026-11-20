@@ -1,8 +1,11 @@
 export function EmptyState() {
   return (
     <div className="empty-state" role="status">
-      <p className="empty-title">조회 결과가 여기에 표시됩니다</p>
-      <p className="empty-desc">이 조건에 해당하는 관측소가 없습니다.</p>
+      <p className="empty-title">분기 수신율 결과가 여기에 표시됩니다</p>
+      <p className="empty-desc">
+        연·분기와 조회할 그룹을 선택한 뒤 <strong>수신율 조회</strong>를 누르세요. 그룹이 없으면{' '}
+        <strong>그룹 설정</strong> 탭에서 먼저 등록하세요.
+      </p>
     </div>
   )
 }
