@@ -20,6 +20,10 @@ const MIME = {
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.map': 'application/json; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
 };
 
 const HOP_BY_HOP = new Set([
@@ -394,6 +398,131 @@ function proxyRequest(req, res, pathname, search) {
   }
 }
 
+function serveGnss(req, res, pathname) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    sendJsonError(res, 405, 'GET/HEAD만 허용됩니다.', 'METHOD_NOT_ALLOWED');
+    return;
+  }
+  const root = config.gnssWebDir;
+  let rel = 'index.html';
+  if (pathname !== '/gnss' && pathname !== '/gnss/') {
+    try {
+      rel = decodeURIComponent(pathname.slice('/gnss/'.length));
+    } catch {
+      sendJsonError(res, 400, '잘못된 경로입니다.', 'BAD_PATH');
+      return;
+    }
+  }
+  if (rel.includes('\0')) {
+    sendJsonError(res, 400, '잘못된 경로입니다.', 'BAD_PATH');
+    return;
+  }
+  const file = path.resolve(root, rel);
+  if (!isPathInsideRoot(file, root)) {
+    sendJsonError(res, 400, '잘못된 경로입니다.', 'BAD_PATH');
+    return;
+  }
+  fs.stat(file, (statErr, stat) => {
+    const hasExt = path.extname(rel) !== '';
+    const target = !statErr && stat.isFile() ? file : path.join(root, 'index.html');
+    if ((statErr || !stat.isFile()) && hasExt) {
+      sendJsonError(res, 404, '요청한 리소스가 없습니다.', 'NOT_FOUND');
+      return;
+    }
+    fs.readFile(target, (err, data) => {
+      if (err) {
+        sendJsonError(
+          res,
+          404,
+          'GNSS 화면이 아직 빌드되지 않았습니다. gnss/web 에서 npm run build 를 실행하세요.',
+          'GNSS_NOT_BUILT',
+        );
+        return;
+      }
+      const headers = {
+        'Content-Type': MIME[path.extname(target)] || 'application/octet-stream',
+        'Cache-Control': path.extname(target) === '.html' ? 'no-store' : 'public, max-age=3600',
+        ...securityHeaders(),
+      };
+      if (req.method === 'HEAD') {
+        headers['Content-Length'] = data.length;
+        res.writeHead(200, headers);
+        res.end();
+        return;
+      }
+      res.writeHead(200, headers);
+      res.end(data);
+    });
+  });
+}
+
+function proxyGnss(req, res, pathname, search) {
+  if (req.method === 'OPTIONS') {
+    handleCorsPreflight(req, res, true);
+    return;
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'PUT') {
+    sendJsonError(res, 405, 'GNSS API는 GET/HEAD/PUT만 허용됩니다.', 'METHOD_NOT_ALLOWED');
+    return;
+  }
+  const suffix = pathname.slice('/api/gnss'.length) || '/';
+  if (!suffix.startsWith('/') || !isSafeProxyPath(suffix)) {
+    sendJsonError(res, 400, '잘못된 프록시 경로입니다.', 'BAD_PROXY_PATH');
+    return;
+  }
+  let upstream;
+  try {
+    upstream = new URL(`${config.gnssApiUrl}/api${suffix}${search || ''}`);
+  } catch (e) {
+    logger.error('Invalid GNSS upstream URL', { err: e.message });
+    sendJsonError(res, 502, 'GNSS API 주소가 올바르지 않습니다.', 'UPSTREAM_URL_ERROR');
+    return;
+  }
+  const lib = upstream.protocol === 'https:' ? https : http;
+  const fwd = { ...req.headers, host: upstream.host };
+  delete fwd['accept-encoding'];
+  delete fwd.cookie;
+  delete fwd.Cookie;
+  const options = {
+    hostname: upstream.hostname,
+    port: upstream.port || (upstream.protocol === 'https:' ? 443 : 80),
+    path: upstream.pathname + upstream.search,
+    method: req.method,
+    headers: fwd,
+  };
+  const proxyReq = lib.request(options, (proxyRes) => {
+    const status =
+      proxyRes.statusCode != null && proxyRes.statusCode >= 100 && proxyRes.statusCode < 600
+        ? proxyRes.statusCode
+        : 502;
+    const cleaned = stripHopByHopHeaders(proxyRes.headers);
+    res.writeHead(status, securityHeaders(corsHeadersFor(req, cleaned)));
+    proxyRes.pipe(res);
+  });
+  proxyReq.on('error', (e) => {
+    logger.error('gnss proxy upstream error', { err: e.message, path: pathname });
+    if (!res.headersSent) {
+      sendJsonError(res, 502, 'GNSS API에 연결할 수 없습니다.', 'GNSS_UPSTREAM_ERROR');
+    } else {
+      try {
+        res.destroy();
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  });
+  proxyReq.setTimeout(config.proxyTimeoutMs, () => {
+    proxyReq.destroy();
+    if (!res.headersSent) {
+      sendJsonError(res, 504, 'GNSS API 응답 시간이 초과되었습니다.', 'PROXY_TIMEOUT');
+    }
+  });
+  req.on('aborted', () => {
+    proxyReq.destroy();
+  });
+  req.pipe(proxyReq);
+}
+
 function parseRequestUrl(reqUrl) {
   try {
     const u = new URL(reqUrl || '/', 'http://internal.invalid');
@@ -435,6 +564,14 @@ function createServer() {
       } else {
         sendJsonError(res, 405, 'GET/HEAD만 허용됩니다.', 'METHOD_NOT_ALLOWED');
       }
+      return;
+    }
+    if (pathname === '/gnss' || pathname.startsWith('/gnss/')) {
+      serveGnss(req, res, pathname);
+      return;
+    }
+    if (pathname === '/api/gnss' || pathname.startsWith('/api/gnss/')) {
+      proxyGnss(req, res, pathname, search);
       return;
     }
     if (pathname === '/api/station-groups') {

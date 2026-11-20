@@ -11,11 +11,27 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       LOG_DIR: /home/sc/DA/logs
+      GNSS_API_URL: http://gnss-api:8000
     volumes:
       - app-logs:/home/sc/DA/logs
       - app-data:/home/sc/DA/data
+    depends_on:
+      - gnss-api
+    restart: unless-stopped
+
+  gnss-api:
+    build:
+      context: ./gnss/server
+    image: gnss-availability:latest
+    environment:
+      INFLUX_URL: ${INFLUX_URL:-http://210.98.8.98:8086}
+      INFLUX_DATABASE: ${INFLUX_DATABASE:-telegraf}
+      INFLUX_MEASUREMENT: ${INFLUX_MEASUREMENT:-Data_availability}
+    volumes:
+      - gnss-data:/app/data
     restart: unless-stopped
 
 volumes:
   app-logs:
   app-data:
+  gnss-data:

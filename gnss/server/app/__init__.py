@@ -1,0 +1,1 @@
+"""GNSS availability read API."""

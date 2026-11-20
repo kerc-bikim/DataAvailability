@@ -1,6 +1,9 @@
-# FDSNWS Data Availability
+# 관측 가용성
 
-SeisComP FDSNWS(Station / Availability)를 이용해 관측소 채널의 **데이터 가용성**과 **분기·연간 수신율**을 조회하는 웹 앱입니다.
+한 웹 앱에서 두 조회를 전환합니다.
+
+- **지진(FDSNWS)** — SeisComP FDSNWS(Station / Availability)로 채널 가용성과 분기·연간 수신율을 조회합니다. 주소는 `/` 입니다.
+- **GNSS** — InfluxDB에 이미 저장된 시간별 수신율을 읽습니다. 화면은 `/gnss/`, API는 `/api/gnss/` 입니다. 수신율을 다시 계산하지 않습니다.
 
 | 문서 | 설명 |
 |------|------|
@@ -47,7 +50,10 @@ flowchart LR
 
 | 경로 | 설명 |
 |------|------|
-| `public/` | 정적 자산 (HTML, `css/`, `js/`, `vendor/`) |
+| `public/` | 지진파(FDSNWS) 화면 (HTML, `css/`, `js/`, `vendor/`) |
+| `gnss/web/` | GNSS 화면 소스 (Vite + React). `npm run build` 결과는 `public/gnss/` |
+| `public/gnss/` | GNSS 화면 빌드 결과. git에 올리지 않고 이미지 빌드 때 생성 |
+| `gnss/server/` | GNSS Influx 조회 API (FastAPI) |
 | `public/js/core/` | 공통 모듈 (`errors`, `escape`, `time`) |
 | `public/vendor/` | ApexCharts 등 (설치 시 자동 복사, git 미추적) |
 | `server/` | HTTP 서버·프록시·그룹 API |
@@ -81,10 +87,13 @@ flowchart LR
 ```bash
 npm install
 cp .env.example .env   # Windows: copy .env.example .env
+npm run build:gnss
 npm start
 ```
 
-브라우저: `http://localhost:3000/?useProxy=1`
+GNSS API는 별도 프로세스로 띄웁니다. `gnss/server`에서 `pip install -r requirements.txt` 후 `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` 입니다. Node는 `GNSS_API_URL`(기본 `http://127.0.0.1:8000`)으로 `/api/gnss`를 FastAPI의 `/api`로 넘깁니다.
+
+브라우저: `http://localhost:3000/?useProxy=1` (지진), `http://localhost:3000/gnss/` (GNSS)
 
 ## 환경 변수 (.env)
 
@@ -103,6 +112,7 @@ npm start
 | `LOG_LEVEL`, `LOG_DIR` | 로깅 |
 | `CORS_ORIGIN` | CORS (운영은 구체 출처 권장) |
 | `SECURITY_HEADERS_ENABLED` | CSP 등 보안 헤더 |
+| `GNSS_API_URL` | GNSS FastAPI 주소. `/api/gnss`가 이 주소의 `/api`로 전달됩니다 |
 
 서버가 `index.html`을 제공할 때 `window.__APP_CONFIG__`를 `.env` 값으로 주입합니다.
 

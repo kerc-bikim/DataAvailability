@@ -31,6 +31,16 @@ try {
   throw new Error('FDSNWS_TARGET must be a valid absolute URL (e.g. http://host:8080)');
 }
 
+const gnssApiUrl = stripTrailingSlash(process.env.GNSS_API_URL || 'http://127.0.0.1:8000');
+try {
+  const gnssUrl = new URL(gnssApiUrl);
+  if (gnssUrl.protocol !== 'http:' && gnssUrl.protocol !== 'https:') {
+    throw new Error('protocol');
+  }
+} catch {
+  throw new Error('GNSS_API_URL must be an absolute http(s) URL (e.g. http://127.0.0.1:8000)');
+}
+
 const stationNodata = (() => {
   const n = Number.parseInt(process.env.STATION_NODATA || '204', 10);
   return n === 204 || n === 404 ? n : 204;
@@ -60,6 +70,8 @@ const config = {
   corsOrigin: process.env.CORS_ORIGIN != null && process.env.CORS_ORIGIN !== '' ? process.env.CORS_ORIGIN : '*',
   securityHeadersEnabled: parseBool(process.env.SECURITY_HEADERS_ENABLED, true),
   publicDir: path.resolve(__dirname, '..', 'public'),
+  gnssApiUrl,
+  gnssWebDir: path.resolve(__dirname, '..', 'public', 'gnss'),
 };
 
 module.exports = config;
