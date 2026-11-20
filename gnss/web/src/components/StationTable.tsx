@@ -6,7 +6,8 @@ type StationTableProps = {
   start: string
   end: string
   selected: string | null
-  onOpenChart: (target: { station: string | null; columnIndex: number | null }) => void
+  onOpenChart: (target: { station: string | null; columnIndex: number }) => void
+  onOpenStationRate: () => void
 }
 
 function formatRate(value: number | null): string {
@@ -44,7 +45,14 @@ function RateCell({
   )
 }
 
-export function StationTable({ rows, start, end, selected, onOpenChart }: StationTableProps) {
+export function StationTable({
+  rows,
+  start,
+  end,
+  selected,
+  onOpenChart,
+  onOpenStationRate,
+}: StationTableProps) {
   const table = buildRateTable(rows, start, end)
 
   return (
@@ -57,7 +65,7 @@ export function StationTable({ rows, start, end, selected, onOpenChart }: Statio
           <button
             className="btn btn-secondary station-rate-chart-btn"
             type="button"
-            onClick={() => onOpenChart({ station: null, columnIndex: null })}
+            onClick={onOpenStationRate}
           >
             관측소별 차트
           </button>
@@ -103,7 +111,9 @@ export function StationTable({ rows, start, end, selected, onOpenChart }: Statio
           </table>
         </div>
       </article>
-      <p className="hint quarterly-hint">숫자 또는 관측소별 차트를 누르면 해당 기간의 가용성 차트가 열립니다.</p>
+      <p className="hint quarterly-hint">
+        숫자를 누르면 해당 기간의 가용성 차트가 열립니다. 관측소별 차트 버튼은 수신율 막대 차트입니다.
+      </p>
     </section>
   )
 }

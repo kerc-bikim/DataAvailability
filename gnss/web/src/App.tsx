@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 import { errorMessage, fetchGroups, fetchQuery, fetchStations, saveGroups, toQuery } from './api.ts'
 import { ChartModal } from './components/ChartModal.tsx'
+import { periodRateLabel, roundStoredRate, StationRateModal } from './components/StationRateModal.tsx'
 import { EmptyState } from './components/EmptyState.tsx'
 import { Filters } from './components/Filters.tsx'
 import { GroupSettings } from './components/GroupSettings.tsx'
@@ -69,6 +70,14 @@ export default function App() {
     start: string
     end: string
     station: string | null
+  } | null>(null)
+  const [stationRate, setStationRate] = useState<{
+    title: string
+    groupName: string
+    periodLabel: string
+    legend: string
+    categories: string[]
+    values: Array<number | null>
   } | null>(null)
 
   useEffect(() => {
@@ -154,13 +163,25 @@ export default function App() {
     return names.length > 0 ? names.join(', ') : '전체'
   }
 
-  function openChart(target: { station: string | null; columnIndex: number | null }) {
+  function openStationRate() {
+    if (!startIso || !endIso || shownRows.length === 0) return
+    const table = buildRateTable(shownRows, startIso, endIso)
+    const period = rangePeriod(toUtcInput(Date.parse(startIso)), toUtcInput(Date.parse(endIso)))
+    const named = period ? periodRateLabel(period.year, period.period) : null
+    const fallback = table.columns[table.columns.length - 1]?.label ?? '구간'
+    const last = Math.max(table.columns.length - 1, 0)
+    setStationRate({
+      title: `${selectedGroupLabel()} · ${named?.periodLabel ?? fallback} 관측소별 수신율`,
+      groupName: selectedGroupLabel(),
+      periodLabel: named?.periodLabel ?? fallback,
+      legend: named?.legend ?? `${fallback} 수신율`,
+      categories: table.stations.map((row) => row.station),
+      values: table.stations.map((row) => roundStoredRate(row.cells[last] ?? null)),
+    })
+  }
+
+  function openChart(target: { station: string | null; columnIndex: number }) {
     if (!startIso || !endIso) return
-    if (target.columnIndex == null) {
-      setChart({ title: '가용성 차트', start: startIso, end: endIso, station: target.station })
-      setSelected(target.station)
-      return
-    }
     const column = buildRateTable(shownRows, startIso, endIso).columns[target.columnIndex]
     if (!column) return
     const period = rangePeriod(toUtcInput(column.startMs), toUtcInput(column.endMs))
@@ -320,8 +341,20 @@ export default function App() {
             end={endIso}
             selected={selected}
             onOpenChart={openChart}
+            onOpenStationRate={openStationRate}
           />
         </div>
+      )}
+      {stationRate && (
+        <StationRateModal
+          title={stationRate.title}
+          groupName={stationRate.groupName}
+          periodLabel={stationRate.periodLabel}
+          legend={stationRate.legend}
+          categories={stationRate.categories}
+          values={stationRate.values}
+          onClose={() => setStationRate(null)}
+        />
       )}
       {chart && (
         <ChartModal
