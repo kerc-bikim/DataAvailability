@@ -7,16 +7,18 @@
 
 | 문서 | 설명 |
 |------|------|
-| [사용자 매뉴얼](docs/USER_MANUAL.md) | 화면별 사용 방법 |
+| [프로그램 구동 및 사용 매뉴얼](docs/USER_MANUAL.md) | 설치, 환경 변수, 로컬·Docker 실행, 지진/GNSS 화면 사용, 장애 대응 |
 | [시스템 구성도](docs/ARCHITECTURE.md) | 아키텍처·데이터 흐름 다이어그램 |
 
 ## 주요 기능
 
-- **가용성 조회** — 기간·네트워크·채널 선택 → 가용/Gap/비운영 타임라인 차트 + 수신율 표  
-- **분기 수신율** — 연도·Q1~Q4 또는 **전체(1–12월)** · 그룹 체크박스 선택 → 월/기간 수신율 표, 그룹 탭, 엑셀 다운로드  
-  - 셀 클릭: 가용성 타임라인 모달  
-  - **관측소별 차트**: 막대 차트(범례·Y축·데이터 레이블·이미지 저장)  
-- **그룹 설정** — 그룹 추가/이름 수정/삭제, 채널 검색으로 멤버 등록, 그룹 탭 UI, 서버 JSON 저장  
+- **지진 — 가용성 조회** — 기간·네트워크·채널 → 가용/Gap/비운영 타임라인 + 수신율 표  
+- **지진 — 분기 수신율** — 연도·Q1~Q4 또는 전체 · 채널 그룹 → 월/기간 표, 타임라인 모달, 관측소별 막대 차트, `분기수신율_연도_Q.xls`  
+- **지진 — 그룹 설정** — 채널 그룹을 `data/station-groups.json`에 저장  
+- **GNSS — 분기 수신율** — Influx에 저장된 값을 읽어 월/분기 표와 시간 범위 차트. 파일명은 `GNSS수신율_연도_Q.xls`  
+- **GNSS — 그룹 설정** — 관측소 코드 그룹을 `gnss/server/data/station-groups.json`에 저장  
+
+화면별 절차는 [구동 및 사용 매뉴얼](docs/USER_MANUAL.md)에 있습니다.  
 
 ## 요구 사항
 
@@ -38,9 +40,12 @@
 
 ```mermaid
 flowchart LR
-  Browser["브라우저 UI"] -->|"정적 + API"| Node["Node 서버"]
-  Node -->|"프록시"| FDSN["SeisComP FDSNWS"]
-  Node -->|"읽기/쓰기"| JSON["station-groups.json"]
+  Browser["브라우저"] -->|"/ 와 /gnss/"| Node["Node 서버"]
+  Node -->|"/api/fdsnws"| FDSN["SeisComP FDSNWS"]
+  Node -->|"/api/gnss"| Api["GNSS FastAPI"]
+  Node --> FdsnJson["data/station-groups.json"]
+  Api --> GnssJson["gnss station-groups.json"]
+  Api --> Influx["InfluxDB"]
   FDSN -.->|"scardac 적재"| DB["DataAvailability"]
 ```
 
@@ -72,6 +77,8 @@ flowchart LR
 - 결과 없음은 **HTTP 204** → “데이터 없음(전 구간 Gap)”으로 처리합니다.
 
 ## 빠른 시작
+
+절차, 환경 변수 표, 화면 사용, 장애 대응은 [docs/USER_MANUAL.md](docs/USER_MANUAL.md)에 있습니다. 아래는 명령만 모은 것입니다.
 
 ### Docker
 
@@ -120,9 +127,10 @@ GNSS API는 별도 프로세스로 띄웁니다. `gnss/server`에서 `pip instal
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| GET/HEAD | `/fdsnws/...` | FDSNWS 프록시 |
-| GET | `/api/station-groups` | 그룹 목록 조회 |
-| PUT | `/api/station-groups` | 그룹 저장 (정규화·atomic write) |
+| GET/HEAD | `/api/fdsnws/...` | `?useProxy=1`일 때 FDSNWS로 전달. 앞의 `/api`는 제거 |
+| GET | `/api/station-groups` | 지진 채널 그룹 조회 |
+| PUT | `/api/station-groups` | 지진 채널 그룹 저장 |
+| GET/PUT | `/api/gnss/...` | GNSS FastAPI의 `/api/...` 로 전달 |
 
 에러 JSON 예:
 
@@ -136,7 +144,7 @@ GNSS API는 별도 프로세스로 띄웁니다. `gnss/server`에서 `pip instal
 - 프록시 경로 정규화로 SSRF/경로 혼동 완화, Cookie·Authorization 미전달  
 - HTML은 `DomEscape` / `textContent`로 XSS 완화  
 - CSP: `script-src 'self' 'nonce-…'`, ApexCharts는 `public/vendor/`  
-- 프록시는 `GET`/`HEAD`만 허용  
+- FDSN 프록시는 `GET`/`HEAD`만 허용합니다. GNSS 프록시(`/api/gnss`)는 그룹 저장을 위해 `PUT`도 넘깁니다  
 
 ## 벤더 자산
 

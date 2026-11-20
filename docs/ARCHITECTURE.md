@@ -1,6 +1,7 @@
 # 시스템 구성도
 
-Data Availability 앱의 구성 요소와 데이터 흐름을 정리합니다.
+Data Availability 앱의 구성 요소와 데이터 흐름을 정리합니다.  
+구동 절차와 화면 사용은 [USER_MANUAL.md](./USER_MANUAL.md)가 기준입니다.
 
 ---
 
@@ -140,14 +141,17 @@ flowchart TD
 ```mermaid
 flowchart LR
   User["사용자 브라우저"] --> Host["호스트 :3000"]
-  Host --> Ctr["컨테이너<br/>node:22-alpine / sc 사용자"]
-  Ctr --> App["/home/sc/DA<br/>npm start"]
-  App --> Vol["볼륨 app-logs"]
-  App -->|"FDSNWS_TARGET"| Upstream["SeisComP fdsnws"]
+  Host --> App["app<br/>node:22-alpine"]
+  App -->|"/api/fdsnws"| Upstream["SeisComP fdsnws"]
+  App -->|"GNSS_API_URL"| Gnss["gnss-api<br/>python:3.12"]
+  Gnss --> Influx["InfluxDB"]
+  App --> FdsnData["볼륨 app-data"]
+  Gnss --> GnssData["볼륨 gnss-data"]
 ```
 
-- 이미지: `Dockerfile` (`node:22-alpine`, 비루트 `sc`)  
-- 오케스트레이션: `docker-compose.yml` (포트 3000, `.env` 로드, 로그 볼륨)
+- `app`: `Dockerfile`. Node 22, 비루트 `sc`. 이미지 빌드 때 GNSS 화면을 `public/gnss`에 넣습니다. `GNSS_API_URL`은 `http://gnss-api:8000` 입니다.
+- `gnss-api`: `gnss/server/Dockerfile`. FastAPI가 Influx를 읽고, 그룹 파일은 볼륨 `/app/data` 입니다.
+- 오케스트레이션: `docker-compose.yml`. 호스트에는 3000만 엽니다.
 
 ---
 
@@ -155,6 +159,11 @@ flowchart LR
 
 - 브라우저 ↔ 앱 서버: CSP, 보안 헤더, XSS 이스케이프  
 - 앱 서버 ↔ FDSNWS: GET/HEAD만, 경로 정규화, Cookie/Authorization 미전달  
-- 그룹 JSON: 서버 측 정규화(최대 그룹 수·멤버 수, id/name sanitize)
+- 앱 서버 ↔ GNSS API: GET/HEAD/PUT. 그룹 저장 PUT만 본문을 넘깁니다  
+- 그룹 JSON: 서버 측 정규화(최대 그룹 수·멤버 수, id/name sanitize). 지진과 GNSS 파일이 분리됩니다
 
-자세한 운영·환경 변수는 [README.md](../README.md)를 참고하세요.
+## 8. GNSS 조회 경로
+
+브라우저는 `/gnss/` 정적 파일과 `/api/gnss/...`만 부릅니다. Node는 `/api/gnss`를 떼고 FastAPI의 `/api/...`로 전달합니다. FastAPI는 InfluxQL로 `value`를 읽고, 수신율을 다시 계산하지 않습니다. 그룹 쓰기는 FastAPI의 `station-groups.json`이며 지진 그룹 파일과 다릅니다.
+
+자세한 운영·환경 변수·화면 절차는 [USER_MANUAL.md](./USER_MANUAL.md)를 참고하세요.
