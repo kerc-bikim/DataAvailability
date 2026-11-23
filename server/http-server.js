@@ -12,6 +12,7 @@ const config = require('./config');
 const logger = require('./logger');
 const { sendJsonError } = require('./http-errors');
 const stationGroups = require('./station-groups');
+const gapApi = require('./gap-api');
 
 const MAX_GROUPS_BODY = 512 * 1024;
 
@@ -568,6 +569,36 @@ function createServer() {
     }
     if (pathname === '/gnss' || pathname.startsWith('/gnss/')) {
       serveGnss(req, res, pathname);
+      return;
+    }
+    if (pathname === '/api/gaps' || pathname === '/api/groups') {
+      if (req.method === 'OPTIONS') {
+        handleCorsPreflight(req, res, false);
+        return;
+      }
+      gapApi
+        .handle(req, res, pathname, search)
+        .then((result) => {
+          const headers = securityHeaders(
+            corsHeadersFor(req, {
+              'Content-Type': result.contentType || 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store',
+            })
+          );
+          if (req.method === 'HEAD') {
+            res.writeHead(result.status, headers);
+            res.end();
+            return;
+          }
+          res.writeHead(result.status, headers);
+          res.end(result.body || '');
+        })
+        .catch((error) => {
+          logger.error('gap_api_failed', { message: error && error.message });
+          if (!res.headersSent) {
+            sendJsonError(res, 500, '공백을 조회하지 못했습니다.', 'GAP_QUERY_ERROR');
+          }
+        });
       return;
     }
     if (pathname === '/api/gnss' || pathname.startsWith('/api/gnss/')) {

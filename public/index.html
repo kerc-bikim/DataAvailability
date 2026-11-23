@@ -22,9 +22,9 @@
       </nav>
 
       <nav class="app-tabs" role="tablist" aria-label="주요 메뉴">
-        <button type="button" class="app-tab active" role="tab" aria-selected="true" data-tab="availability">개별 가용성 조회</button>
         <button type="button" class="app-tab" role="tab" aria-selected="false" data-tab="quarterly">분기 수신율</button>
         <button type="button" class="app-tab" role="tab" aria-selected="false" data-tab="settings">그룹 설정</button>
+        <button type="button" class="app-tab active" role="tab" aria-selected="true" data-tab="availability">개별 가용성 조회</button>
       </nav>
     </div>
 
@@ -126,6 +126,7 @@
             </label>
             <button type="button" id="quarterlyQueryBtn" class="btn btn-primary">수신율 조회</button>
             <button type="button" id="quarterlyExportBtn" class="btn btn-secondary" disabled>엑셀 다운로드</button>
+            <button type="button" id="quarterlyGapBtn" class="btn btn-secondary" disabled>공백 다운로드</button>
           </div>
         </div>
         <div class="quarterly-group-picker" aria-labelledby="quarterly-group-picker-title">

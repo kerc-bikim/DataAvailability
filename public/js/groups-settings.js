@@ -142,17 +142,18 @@
       .map((m, i) => {
         const label = AvailTime.nslcLabel(m.network, m.station, m.location, m.channel);
         return (
-          '<tr>' +
-          `<td>${DomEscape.escapeHtml(label)}</td>` +
-          `<td><button type="button" data-action="remove-member" data-group="${DomEscape.escapeAttr(group.id)}" data-index="${i}" class="btn-danger remove-member-btn">삭제</button></td>` +
-          '</tr>'
+          '<div class="group-member-item">' +
+          `<span class="group-member-code">${DomEscape.escapeHtml(label)}</span>` +
+          `<button type="button" data-action="remove-member" data-group="${DomEscape.escapeAttr(group.id)}" data-index="${i}" class="btn-danger remove-member-btn">삭제</button>` +
+          '</div>'
         );
       })
       .join('');
     wrap.innerHTML =
-      '<table class="summary-table"><thead><tr><th>채널 (NET.STA.LOC.CHA)</th><th></th></tr></thead><tbody>' +
+      '<p class="group-member-caption">채널 (NET.STA.LOC.CHA)</p>' +
+      '<div class="group-member-list">' +
       rows +
-      '</tbody></table>';
+      '</div>';
   }
 
   function buildGroupCard(group, active) {

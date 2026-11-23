@@ -12,6 +12,15 @@ export function formatDateDoy(ms: number, withTime = false): string {
   return `${head} (DOY ${dayOfYear(ms)})`
 }
 
+/** UTC clock as YYYY-MM-DDTHH:MM:SS, without a timezone suffix. */
+export function formatIso8601(value: string): string {
+  const ms = Date.parse(value)
+  if (Number.isNaN(ms)) return ''
+  const date = new Date(ms)
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
+}
+
 export function formatUtc(value: string | number): string {
   const ms = typeof value === 'number' ? value : Date.parse(value)
   if (Number.isNaN(ms)) return '—'

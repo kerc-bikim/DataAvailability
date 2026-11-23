@@ -16,6 +16,7 @@ describe('demo mode', () => {
     render(<App />)
     expect(document.querySelector('.availability-range')).toBeNull()
     expect(screen.getAllByRole('button', { name: '엑셀 다운로드' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: '공백 다운로드' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '관측소별 차트' }))
     const dialog = screen.getByRole('dialog', { name: /관측소별 수신율/ })
     expect(dialog.textContent).toContain('범례')

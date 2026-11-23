@@ -7,6 +7,7 @@
   const quarterEl = document.getElementById('quarterSelect');
   const queryBtn = document.getElementById('quarterlyQueryBtn');
   const exportBtn = document.getElementById('quarterlyExportBtn');
+  const gapBtn = document.getElementById('quarterlyGapBtn');
   const errorEl = document.getElementById('quarterlyError');
   const loadingEl = document.getElementById('quarterlyLoading');
   const resultsEl = document.getElementById('quarterlyResults');
@@ -254,6 +255,105 @@
 
   function setExportEnabled(on) {
     if (exportBtn) exportBtn.disabled = !on;
+    if (gapBtn) gapBtn.disabled = !on;
+  }
+
+  function formatIso8601(ms) {
+    if (!Number.isFinite(ms)) return '';
+    const date = new Date(ms);
+    const pad = (part) => String(part).padStart(2, '0');
+    return (
+      `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}` +
+      `T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
+    );
+  }
+
+  /**
+   * 관측소 공백: 조회 구간 안에서 운영 중인 시간 중, 그 관측소의 어떤 채널에도 수신이 없는 구간.
+   * 같은 관측소가 여러 그룹에 있으면 채널을 한 번만 합친다.
+   */
+  function collectStationGaps(startMs, endMs) {
+    const byStation = new Map();
+    stationCache.forEach((cached) => {
+      const station = cached && cached.station;
+      if (!station) return;
+      if (!byStation.has(station)) byStation.set(station, []);
+      (cached.channels || []).forEach((channel) => byStation.get(station).push(channel));
+    });
+    const rows = [];
+    Array.from(byStation.keys())
+      .sort((a, b) => a.localeCompare(b))
+      .forEach((station) => {
+        const seen = new Set();
+        let operating = [];
+        let available = [];
+        byStation.get(station).forEach((channel) => {
+          const member = channel && channel.member;
+          const key = member ? memberKey(member) : '';
+          if (key && seen.has(key)) return;
+          if (key) seen.add(key);
+          const channelOp = AvailTime.clipEpochsToRange(channel.epochs, startMs, endMs);
+          operating = AvailTime.mergeMsIntervals(operating.concat(channelOp));
+          const channelAvailable = AvailTime.availableInsideEpochs(channel.timespans, channelOp);
+          available = AvailTime.mergeMsIntervals(available.concat(channelAvailable));
+        });
+        AvailTime.gapsInsideEpochs(available, operating).forEach(([gapStart, gapEnd]) => {
+          const start = formatIso8601(gapStart);
+          const end = formatIso8601(gapEnd);
+          if (!start || !end || gapEnd <= gapStart) return;
+          rows.push({
+            station,
+            start,
+            end,
+            seconds: Math.round((gapEnd - gapStart) / 1000),
+          });
+        });
+      });
+    return rows;
+  }
+
+  function buildGapExcelXml(rows) {
+    const header =
+      excelCell('관측소명', 'String') +
+      excelCell('공백시작시간', 'String') +
+      excelCell('공백끝시간', 'String') +
+      excelCell('공백기간(초)', 'String');
+    const body = rows
+      .map(
+        (row) =>
+          `<Row>${excelCell(row.station, 'String')}${excelCell(row.start, 'String')}${excelCell(row.end, 'String')}${excelCell(row.seconds, 'Integer')}</Row>`
+      )
+      .join('');
+    return (
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<?mso-application progid="Excel.Sheet"?>\n` +
+      `<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" ` +
+      `xmlns:o="urn:schemas-microsoft-com:office:office" ` +
+      `xmlns:x="urn:schemas-microsoft-com:office:excel" ` +
+      `xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">` +
+      `<Styles><Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Bottom"/></Style></Styles>` +
+      `<Worksheet ss:Name="공백"><Table><Row>${header}</Row>${body}</Table></Worksheet>` +
+      `</Workbook>`
+    );
+  }
+
+  function downloadGaps() {
+    if (!lastExport || !lastWindow || stationCache.size === 0) {
+      showError(new AppError('먼저 수신율을 조회하세요.', { status: 400, code: 'VALIDATION' }));
+      return;
+    }
+    showError(null);
+    const rows = collectStationGaps(lastWindow.rangeStartMs, lastWindow.rangeEndMs);
+    const xml = buildGapExcelXml(rows);
+    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `분기공백_${lastExport.year}_${periodCodeLabel(lastExport.quarter)}.xls`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function showQuarterlyResults(on) {
@@ -375,7 +475,10 @@
   }
 
   function excelCell(value, type) {
-    if (type === 'Number' && (value === '' || value == null || !Number.isFinite(Number(value)))) {
+    if (type === 'Integer' && Number.isFinite(Number(value))) {
+      return `<Cell><Data ss:Type="Number">${Math.round(Number(value))}</Data></Cell>`;
+    }
+    if ((type === 'Number' || type === 'Integer') && (value === '' || value == null || !Number.isFinite(Number(value)))) {
       return '<Cell><Data ss:Type="String"></Data></Cell>';
     }
     if (type === 'Number') {
@@ -1327,6 +1430,7 @@
   loadGroupPicker();
   queryBtn.addEventListener('click', runQuery);
   if (exportBtn) exportBtn.addEventListener('click', downloadExcel);
+  if (gapBtn) gapBtn.addEventListener('click', downloadGaps);
   if (selectAllGroupsBtn) selectAllGroupsBtn.addEventListener('click', () => setAllGroupChecks(true));
   if (deselectAllGroupsBtn) deselectAllGroupsBtn.addEventListener('click', () => setAllGroupChecks(false));
   if (groupChecksEl) {

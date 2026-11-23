@@ -198,15 +198,21 @@ def test_stored_value_50_is_its_own_partial_span(api) -> None:
     assert partial["quality"] == "C"
 
 
-def test_stored_zero_breaks_the_bar_and_is_not_a_gap(api) -> None:
+def test_stored_zero_is_a_gap_and_stays_in_the_rate_span(api) -> None:
     values = [100.00] * 24
     values[5] = 0.0
     client, _fake = api(["HDBG"], {"HDBG": hourly(values)})
     row = client.get("/api/availability/query", params=window_params(sta="HDBG")).json()[
         "stations"
     ][0]
-    assert row["gaps"] == []
-    assert row["gap_count"] == 0
+    assert row["gap_count"] == 1
+    assert row["gaps"] == [
+        {
+            "start": "2026-10-27T05:00:00Z",
+            "end": "2026-10-27T06:00:00Z",
+            "hours": 1,
+        }
+    ]
     assert row["value_min"] == 0
     assert row["value_max"] == 100
     assert row["timespans"][1] == {
@@ -216,6 +222,24 @@ def test_stored_zero_breaks_the_bar_and_is_not_a_gap(api) -> None:
         "hours": 1,
         "value": 0.0,
     }
+
+
+def test_zero_hour_joins_a_neighboring_missing_hour(api) -> None:
+    values: list[float | None] = [100.00] * 24
+    values[4] = None
+    values[5] = 0.0
+    client, _fake = api(["HDBG"], {"HDBG": hourly(values)})
+    row = client.get("/api/availability/query", params=window_params(sta="HDBG")).json()[
+        "stations"
+    ][0]
+    assert row["gaps"] == [
+        {
+            "start": "2026-10-27T04:00:00Z",
+            "end": "2026-10-27T06:00:00Z",
+            "hours": 2,
+        }
+    ]
+    assert row["timespans"][1]["value"] == 0.0
 
 
 def test_extent_hides_internal_gap_without_filling_zero(api) -> None:

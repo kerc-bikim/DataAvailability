@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildRateWorkbook } from './excel.ts'
+import { buildGapWorkbook, buildRateWorkbook, gapRows } from './excel.ts'
+import { HDBG_FULL, HDBG_MISSING_HOUR } from './fixtures.ts'
 
 describe('buildRateWorkbook', () => {
   it('writes the on-screen rate table as SpreadsheetML', () => {
@@ -30,5 +31,28 @@ describe('buildRateWorkbook', () => {
     })
     expect(xml).toContain('A &amp; B')
     expect(xml).toContain('H&lt;D&gt;')
+  })
+})
+
+describe('gap workbook', () => {
+  it('lists each station gap as ISO 8601 start and end', () => {
+    const rows = gapRows([
+      { ...HDBG_MISSING_HOUR, station: 'SUWN' },
+      HDBG_FULL,
+      HDBG_MISSING_HOUR,
+    ])
+    expect(rows).toEqual([
+      { station: 'HDBG', start: '2026-10-27T02:00:00', end: '2026-10-27T03:00:00', seconds: 3600 },
+      { station: 'SUWN', start: '2026-10-27T02:00:00', end: '2026-10-27T03:00:00', seconds: 3600 },
+    ])
+    const xml = buildGapWorkbook(rows)
+    expect(xml).toContain('ss:Name="공백"')
+    expect(xml).toContain('>관측소명<')
+    expect(xml).toContain('>공백시작시간<')
+    expect(xml).toContain('>공백끝시간<')
+    expect(xml).toContain('>공백기간(초)<')
+    expect(xml).toContain('ss:Type="Number">3600<')
+    expect(xml).toContain('>2026-10-27T02:00:00<')
+    expect(xml).not.toContain('2026-10-27T02:00:00Z')
   })
 })

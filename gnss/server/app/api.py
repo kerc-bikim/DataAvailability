@@ -7,9 +7,10 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.config import Settings, get_settings
+from app.gaps import gap_list_response, period_window
 from app.groups import GroupStore, StationGroupDocument, default_groups_path
 from app.influx import InfluxQLClient, InfluxQueryError, list_all_stations, load_window
-from app.models import AvailabilityResponse, SummaryResponse
+from app.models import AvailabilityResponse, GapListResponse, SummaryResponse
 from app.service import (
     availability_response,
     build_rows,
@@ -100,6 +101,82 @@ def availability_extent(
     client: InfluxQLClient = Depends(get_influx),
 ) -> AvailabilityResponse:
     return _respond(filters, settings, client, extent=True)
+
+
+@router.get("/api/availability/gaps", response_model=GapListResponse)
+def availability_gaps(
+    year: int | None = None,
+    period: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    sta: str = "",
+    group: str = "",
+    settings: Settings = Depends(get_settings),
+    client: InfluxQLClient = Depends(get_influx),
+    store: GroupStore = Depends(get_group_store),
+) -> GapListResponse:
+    try:
+        window, chosen_year, chosen_period = _gap_window(year, period, start, end)
+        stations, group_id, group_name = _gap_stations(store, sta, group)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if stations == "" and group_id is not None:
+        rows = []
+    else:
+        filters = Filters(
+            sta=stations,
+            start=window[0],
+            end=window[1],
+            threshold=settings.threshold,
+            orderby="station",
+        )
+        rows = _rows(filters, settings, client, extent=False)
+    return gap_list_response(
+        rows,
+        start=window[0],
+        end=window[1],
+        year=chosen_year,
+        period=chosen_period,
+        group=group_id,
+        group_name=group_name,
+    )
+
+
+def _gap_window(
+    year: int | None, period: str | None, start: str | None, end: str | None
+) -> tuple[tuple[datetime, datetime], int | None, str | None]:
+    has_period = year is not None or (period is not None and period != "")
+    has_range = bool(start or end)
+    if has_period and has_range:
+        raise ValueError("year와 period, 또는 start와 end 중 하나만 보내세요.")
+    if has_period:
+        if year is None or period is None or period == "":
+            raise ValueError("year와 period가 모두 필요합니다.")
+        start_dt, end_dt, chosen = period_window(year, period)
+        return (start_dt, end_dt), year, chosen
+    if start and end:
+        return parse_window(start, end), None, None
+    raise ValueError("year와 period, 또는 start와 end가 필요합니다.")
+
+
+def _gap_stations(store: GroupStore, sta: str, group: str) -> tuple[str, str | None, str | None]:
+    chosen_sta = sta.strip()
+    chosen_group = group.strip()
+    if chosen_sta and chosen_group:
+        raise ValueError("group 또는 sta 중 하나만 보내세요.")
+    if chosen_group:
+        document = store.load()
+        match = next((item for item in document.groups if item.id == chosen_group), None)
+        if match is None:
+            raise LookupError("그룹을 찾지 못했습니다.")
+        if not match.stations:
+            return "", match.id, match.name
+        return ",".join(match.stations), match.id, match.name
+    if not chosen_sta:
+        raise ValueError("group 또는 sta가 필요합니다.")
+    return chosen_sta, None, None
 
 
 @router.get("/api/availability/summary", response_model=SummaryResponse)

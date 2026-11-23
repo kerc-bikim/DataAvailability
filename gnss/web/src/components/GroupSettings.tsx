@@ -208,38 +208,27 @@ export function GroupSettings({
                 그룹 삭제
               </button>
             </div>
-            <div className="table-wrap">
-              <table className="summary-table">
-                <thead>
-                  <tr>
-                    <th scope="col">관측소</th>
-                    <th scope="col"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {active.stations.length === 0 ? (
-                    <tr>
-                      <td colSpan={2}>이 그룹에 관측소가 없습니다.</td>
-                    </tr>
-                  ) : (
-                    active.stations.map((station) => (
-                      <tr key={station}>
-                        <td className="mono">{station}</td>
-                        <td>
-                          <button
-                            className="btn btn-danger"
-                            type="button"
-                            onClick={() => removeStation(active.id, station)}
-                          >
-                            삭제
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {active.stations.length === 0 ? (
+              <p className="hint">이 그룹에 관측소가 없습니다.</p>
+            ) : (
+              <div className="group-member-block">
+                <p className="group-member-caption">관측소</p>
+                <div className="group-member-list">
+                  {active.stations.map((station) => (
+                    <div className="group-member-item" key={station}>
+                      <span className="group-member-code mono">{station}</span>
+                      <button
+                        className="btn btn-danger"
+                        type="button"
+                        onClick={() => removeStation(active.id, station)}
+                      >
+                        삭제
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>

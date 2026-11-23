@@ -42,6 +42,23 @@ class AvailabilityResponse(BaseModel):
     stations: list[StationAvailability]
 
 
+class FlatGap(BaseModel):
+    station: str
+    start: str = Field(description="UTC gap start, YYYY-MM-DDTHH:MM:SS")
+    end: str = Field(description="UTC gap end, exclusive, YYYY-MM-DDTHH:MM:SS")
+    seconds: int
+
+
+class GapListResponse(BaseModel):
+    year: int | None = None
+    period: str | None = None
+    group: str | None = None
+    groupName: str | None = None
+    start: str
+    end: str
+    gaps: list[FlatGap] = Field(default_factory=list)
+
+
 class SummaryResponse(BaseModel):
     start: str
     end: str

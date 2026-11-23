@@ -14,7 +14,7 @@ import {
   DEMO_START,
   DEMO_START_INPUT,
 } from './fixtures.ts'
-import { downloadRateWorkbook } from './excel.ts'
+import { downloadGapWorkbook, downloadRateWorkbook, gapRows } from './excel.ts'
 import { stationsInGroups, type StationGroup } from './groups.ts'
 import { orderRows } from './orderRows.ts'
 import { buildRateTable } from './rateTable.ts'
@@ -214,6 +214,15 @@ export default function App() {
     })
   }
 
+  function exportGaps() {
+    if (!startIso || !endIso || shownRows.length === 0) return
+    const period = rangePeriod(toUtcInput(Date.parse(startIso)), toUtcInput(Date.parse(endIso)))
+    const stamp = period
+      ? `${period.year}_${period.period === 'all' ? '전체' : `Q${period.period}`}`
+      : startIso.slice(0, 10)
+    downloadGapWorkbook(`GNSS공백_${stamp}.xls`, gapRows(shownRows))
+  }
+
   function changeGroups(next: StationGroup[]) {
     setGroups(next)
     setSelectedGroupIds((current) => current.filter((id) => next.some((group) => group.id === id)))
@@ -325,6 +334,7 @@ export default function App() {
           onSearch={onSearch}
           canExport={shownRows.length > 0 && Boolean(startIso && endIso)}
           onExport={exportExcel}
+          onExportGaps={exportGaps}
         />
       )}
       {tab === 'query' && error && <p className="error">{error}</p>}

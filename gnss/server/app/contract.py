@@ -22,8 +22,10 @@ Merge rules for the read path:
   Hours before the first point or after the last point are not gap records,
   and a station with no points is an empty lane (gap_count 0).
 - Missing hours are never filled with 0.
-- A stored value of 0 is a real point. It is quality P and it splits neighbors
-  whose stored value is not also 0.
+- A stored value of 0 is a real point. It stays on its timespan so the rate
+  average includes it, and it is also a gap. Adjacent missing hours and 0%
+  hours are one gap. It is quality P and it splits neighbors whose stored
+  value is not also 0.
 - Quality C means stored value >= threshold (default 99). Quality P is below
   that, including 0.
 """

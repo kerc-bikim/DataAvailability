@@ -6,7 +6,7 @@ The reception percent is the stored `value`. This module does not recompute it.
 from app.contract import ORDER_GAPS, ORDER_STATION, ORDER_VALUE, QUALITY_COMPLETE, QUALITY_PARTIAL
 from app.models import AvailabilityResponse, Gap, StationAvailability, SummaryResponse, TimeSpan
 from app.stations import station_pattern
-from app.timeutil import format_time
+from app.timeutil import as_unix, format_time
 
 
 def quality_of(value: float, threshold: float) -> str:
@@ -117,7 +117,8 @@ def _station_row(
     slots = _index_slots(points, slot_seconds, window_start, window_end)
     if not slots:
         return StationAvailability(station=station)
-    timespans, gaps = _walk(slots, threshold, slot_seconds)
+    timespans, missing = _walk(slots, threshold, slot_seconds)
+    gaps = _reception_gaps(timespans, missing, slot_seconds)
     values = list(slots.values())
     value_min = min(values)
     value_max = max(values)
@@ -219,6 +220,39 @@ def _walk(
     finish_span()
     finish_gap()
     return spans, gaps
+
+
+def _reception_gaps(
+    timespans: list[TimeSpan], missing: list[Gap], slot_seconds: int
+) -> list[Gap]:
+    """Missing hours and stored 0% hours, joined when they touch.
+
+    A stored 0 stays on its timespan so the rate average still includes it.
+    The gap list matches the chart, which draws that hour as a gap.
+    """
+    intervals: list[tuple[int, int]] = []
+    for gap in missing:
+        intervals.append((as_unix(gap.start), as_unix(gap.end)))
+    for span in timespans:
+        if span.value == 0:
+            intervals.append((as_unix(span.start), as_unix(span.end)))
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(intervals):
+        if end <= start:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    gaps: list[Gap] = []
+    for start, end in merged:
+        hours = (end - start) // slot_seconds
+        if hours <= 0:
+            continue
+        gaps.append(
+            Gap(start=format_time(start), end=format_time(end), hours=hours)
+        )
+    return gaps
 
 
 def _extent_span(slots: dict[int, float], threshold: float, slot_seconds: int) -> TimeSpan:

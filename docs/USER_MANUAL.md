@@ -244,6 +244,8 @@ timespan이 요청 기간 밖으로 나가면 앱이 그 기간으로 자릅니�
 
 **엑셀 다운로드**는 조회 뒤 `.xls` 입니다. 파일 이름은 `분기수신율_2026_Q4.xls` 또는 `분기수신율_2026_전체.xls` 형태입니다. 요약 시트와 그룹별 시트가 있고, 각 시트는 화면과 같이 헤더 다음 **평균** 행, 그 아래 관측소 행입니다. 수신율은 소수점 둘째 자리입니다.
 
+**공백 다운로드**도 조회 결과가 있을 때 같은 도구막대에서 받습니다. 파일 이름은 `분기공백_2026_Q4.xls` 또는 `분기공백_2026_전체.xls`입니다. 시트 **공백**의 열은 **관측소명**, **공백시작시간**, **공백끝시간**, **공백기간(초)**입니다. 시각은 조회 구간의 UTC를 `YYYY-MM-DDTHH:MM:SS`로 적고, 공백기간은 그 구간의 길이(초)입니다. 한 행은 그 관측소의 운영 시간 중 어떤 채널에도 수신이 없는 구간입니다. 공백이 없는 관측소는 행이 없습니다. 같은 행은 [8. 공백과 그룹 URL](#8-공백과-그룹-url)의 `product=fdsn`으로도 받습니다.
+
 수신율은 Station 운영 epoch와 Availability timespan으로 계산합니다. 관측소 행은 그 관측소 채널 수신율의 평균이고, 그룹 평균은 관측소 기간 수신율의 평균입니다.
 
 ---
@@ -287,6 +289,8 @@ timespan이 요청 기간 밖으로 나가면 앱이 그 기간으로 자릅니�
 
 시트는 **수신율** 하나입니다. 제목, 빈 행, 헤더, **평균** 행, 관측소 행 순서이고 숫자는 소수점 둘째 자리입니다. 확장자는 `.xls`(SpreadsheetML)입니다.
 
+**공백 다운로드**도 조회 결과가 있을 때 같은 도구막대에서 받습니다. 파일 이름은 `GNSS공백_2026_Q1.xls`, `GNSS공백_2026_전체.xls`처럼 수신율 파일과 같은 기간 표기를 씁니다. 시트 **공백**의 열은 **관측소명**, **공백시작시간**, **공백끝시간**, **공백기간(초)**입니다. 시각은 조회 구간의 UTC를 `YYYY-MM-DDTHH:MM:SS`로 적고, 공백기간은 그 구간의 길이(초)입니다. 공백은 그 관측소의 첫 수신과 마지막 수신 사이에서 시간 기록이 없거나 저장 수신율이 0인 구간입니다. 수신율이 0보다 크고 100보다 작은 시간은 공백이 아닙니다. 공백이 없는 관측소는 행이 없습니다. 같은 행은 [8. 공백과 그룹 URL](#8-공백과-그룹-url)의 `product=gnss`로도 받습니다.
+
 ### 7.2 그룹 설정
 
 멤버는 **관측소 코드만**입니다. 네트워크나 채널은 없습니다.
@@ -299,9 +303,38 @@ timespan이 요청 기간 밖으로 나가면 앱이 그 기간으로 자릅니�
 
 저장은 `gnss/server/data/station-groups.json` 입니다. Docker에서는 `gnss-data` 볼륨의 `/app/data/station-groups.json` 입니다.
 
+같은 공백을 주소로 받으려면 [8. 공백과 그룹 URL](#8-공백과-그룹-url)을 봅니다.
+
 ---
 
-## 8. 자주 막히는 경우
+## 8. 공백과 그룹 URL
+
+화면의 공백 파일과 같은 행을 `GET /api/gaps`로 받습니다. 지진/공중음파와 GNSS가 이 경로를 같이 씁니다. `product`를 빠뜨리면 400입니다.
+
+| 쿼리 | 의미 |
+|------|------|
+| `product` | `fdsn` 또는 `gnss` |
+| `year`, `period` | `period`는 `1`–`4` 또는 `all`. 구간은 UTC 분기이고 끝은 포함하지 않습니다. |
+| `start`, `end` | GNSS만. `year`/`period`와 같이 보내지 않습니다. `end`는 포함하지 않습니다. |
+| `group` | 그룹 id. 지진/공중음파는 이 값이 필요합니다. |
+| `sta` | GNSS만. 관측소 코드를 쉼표로 잇습니다. `group`과 같이 보내지 않습니다. |
+| `format` | 생략하거나 `json`. `csv`면 헤더 `관측소명,공백시작시간,공백끝시간,공백기간(초)`. |
+
+JSON의 공백 한 건은 `station`, `start`, `end`, `seconds`입니다. 시각은 `YYYY-MM-DDTHH:MM:SS`이고 끝에 `Z`를 붙이지 않습니다. `seconds`는 초 단위 정수입니다. 응답에는 `year`, `period`, `group`, `groupName`도 있습니다. 행은 관측소명, 시작 시각 순입니다.
+
+```text
+http://localhost:3000/api/gaps?product=fdsn&year=2026&period=4&group=kg1&format=json
+http://localhost:3000/api/gaps?product=gnss&year=2026&period=1&group=g_mwn86zsg_atjqp
+http://localhost:3000/api/gaps?product=gnss&start=2026-10-27T00:00:00Z&end=2026-10-28T00:00:00Z&sta=HDBG&format=csv
+```
+
+`GET /api/groups?product=fdsn` 또는 `product=gnss`는 `{ "product", "groups": [{ "id", "name", "count" }] }`입니다. 지진/공중음파의 `count`는 채널 수, GNSS의 `count`는 관측소 수입니다. `format=csv` 헤더는 `id,name,count`입니다. 그룹을 저장하는 기존 주소는 그대로입니다.
+
+인증은 없습니다. Node가 떠 있어야 하고, GNSS는 FastAPI(`GNSS_API_URL`)도 떠 있어야 합니다. 지진/공중음파는 서버가 FDSNWS를 조회합니다.
+
+---
+
+## 9. 자주 막히는 경우
 
 **`/gnss/` 가 없거나 「GNSS 화면이 아직 빌드되지 않았습니다」**  
 `public/gnss/index.html`이 없습니다. 저장소 루트에서 `npm run build:gnss` 를 실행합니다. Docker는 이미지를 다시 빌드합니다(`docker compose up --build -d`).
@@ -329,7 +362,7 @@ timespan이 요청 기간 밖으로 나가면 앱이 그 기간으로 자릅니�
 
 ---
 
-## 9. 관련 문서
+## 10. 관련 문서
 
 - [README.md](../README.md) — 폴더, 짧은 실행 명령, 보안 메모
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — 구성도

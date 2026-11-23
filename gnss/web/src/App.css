@@ -410,6 +410,48 @@
   gap: var(--space-3);
 }
 
+.group-member-caption {
+  margin: 0 0 0.4rem;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: #475569;
+}
+
+.group-member-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.35rem;
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.15rem;
+}
+
+.group-member-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.2rem 0.35rem 0.2rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+
+.group-member-code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
+.group-member-item .btn {
+  flex: 0 0 auto;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.75rem;
+}
+
 .field.grow input {
   width: 16rem;
 }

@@ -36,6 +36,7 @@ type FiltersProps = {
   onSearch: () => void
   canExport: boolean
   onExport: () => void
+  onExportGaps: () => void
 }
 
 export function Filters({
@@ -50,6 +51,7 @@ export function Filters({
   onSearch,
   canExport,
   onExport,
+  onExportGaps,
 }: FiltersProps) {
   const matched = rangePeriod(draft.start, draft.end)
   const today = currentQuarter()
@@ -121,6 +123,9 @@ export function Filters({
             </button>
             <button className="btn btn-secondary" type="button" disabled={!canExport} onClick={onExport}>
               엑셀 다운로드
+            </button>
+            <button className="btn btn-secondary" type="button" disabled={!canExport} onClick={onExportGaps}>
+              공백 다운로드
             </button>
           </div>
         </div>
