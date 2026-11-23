@@ -13,6 +13,7 @@ const logger = require('./logger');
 const { sendJsonError } = require('./http-errors');
 const stationGroups = require('./station-groups');
 const gapApi = require('./gap-api');
+const tls = require('./tls');
 
 const MAX_GROUPS_BODY = 512 * 1024;
 
@@ -534,7 +535,7 @@ function parseRequestUrl(reqUrl) {
 }
 
 function createServer() {
-  return http.createServer((req, res) => {
+  const handler = (req, res) => {
     const started = Date.now();
     const { pathname, search } = parseRequestUrl(req.url);
 
@@ -615,7 +616,8 @@ function createServer() {
     }
 
     sendJsonError(res, 404, '요청한 리소스가 없습니다.', 'NOT_FOUND');
-  });
+  };
+  return tls.createProtocolServer(handler, tls.loadTls(config.sslCertFile, config.sslKeyFile));
 }
 
 module.exports = { createServer };

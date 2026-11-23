@@ -12,23 +12,36 @@ services:
       HOST: 0.0.0.0
       LOG_DIR: /home/sc/DA/logs
       GNSS_API_URL: http://gnss-api:8000
+      SSL_CERT_FILE: ${SSL_CERT_FILE:-}
+      SSL_KEY_FILE: ${SSL_KEY_FILE:-}
     volumes:
       - app-logs:/home/sc/DA/logs
       - app-data:/home/sc/DA/data
+      - ${SSL_CERT_DIR:-./certs}:/home/sc/DA/certs:ro
     depends_on:
-      - gnss-api
+      gnss-api:
+        condition: service_healthy
     restart: unless-stopped
 
   gnss-api:
     build:
       context: ./gnss/server
     image: gnss-availability:latest
+    env_file:
+      - path: .env
+        required: false
     environment:
       INFLUX_URL: ${INFLUX_URL:-http://210.98.8.98:8086}
       INFLUX_DATABASE: ${INFLUX_DATABASE:-telegraf}
       INFLUX_MEASUREMENT: ${INFLUX_MEASUREMENT:-Data_availability}
     volumes:
       - gnss-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/station-groups', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
 volumes:

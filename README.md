@@ -119,7 +119,8 @@ GNSS API는 별도 프로세스로 띄웁니다. `gnss/server`에서 `pip instal
 | `LOG_LEVEL`, `LOG_DIR` | 로깅 |
 | `CORS_ORIGIN` | CORS (운영은 구체 출처 권장) |
 | `SECURITY_HEADERS_ENABLED` | CSP 등 보안 헤더 |
-| `GNSS_API_URL` | GNSS FastAPI 주소. `/api/gnss`가 이 주소의 `/api`로 전달됩니다 |
+| `GNSS_API_URL` | GNSS FastAPI 주소. `/api/gnss`가 이 주소의 `/api`로 전달됩니다. 내부 구간은 HTTP |
+| `SSL_CERT_FILE`, `SSL_KEY_FILE` | 둘 다 있으면 공개 Node 입구가 HTTPS. 로컬 시험 인증서는 `npm run certs:dev` |
 
 서버가 `index.html`을 제공할 때 `window.__APP_CONFIG__`를 `.env` 값으로 주입합니다.
 
@@ -144,7 +145,8 @@ GNSS API는 별도 프로세스로 띄웁니다. `gnss/server`에서 `pip instal
 - 프록시 경로 정규화로 SSRF/경로 혼동 완화, Cookie·Authorization 미전달  
 - HTML은 `DomEscape` / `textContent`로 XSS 완화  
 - CSP: `script-src 'self' 'nonce-…'`, ApexCharts는 `public/vendor/`  
-- FDSN 프록시는 `GET`/`HEAD`만 허용합니다. GNSS 프록시(`/api/gnss`)는 그룹 저장을 위해 `PUT`도 넘깁니다  
+- FDSN 프록시는 `GET`/`HEAD`만 허용합니다. GNSS 프록시(`/api/gnss`)는 그룹 저장을 위해 `PUT`도 넘깁니다
+- `SSL_CERT_FILE`과 `SSL_KEY_FILE`이 있으면 페이지와 `/api`가 HTTPS입니다. Node에서 GNSS API로 가는 내부 호출은 `GNSS_API_URL` 그대로이며 기본은 HTTP입니다. 개인키는 `certs/`에만 두고 커밋하지 않습니다  
 
 ## 벤더 자산
 

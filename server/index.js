@@ -6,12 +6,15 @@ const logger = require('./logger');
 const { createServer } = require('./http-server');
 
 const server = createServer();
+const scheme = config.sslCertFile && config.sslKeyFile ? 'https' : 'http';
 
 server.listen(config.port, config.host, () => {
   logger.info('Server listening', {
-    url: `http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`,
+    url: `${scheme}://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`,
+    tls: scheme === 'https',
     env: config.nodeEnv,
     fdsnwsTarget: config.fdsnwsTarget,
+    gnssApiUrl: config.gnssApiUrl,
   });
 });
 

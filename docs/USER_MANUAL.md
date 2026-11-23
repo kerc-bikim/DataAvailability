@@ -71,11 +71,37 @@ copy .env.example .env
 | `LOG_DIR` | `logs` | 로그 디렉터리 |
 | `CORS_ORIGIN` | `*` | 운영에서는 실제 출처 하나 |
 | `SECURITY_HEADERS_ENABLED` | `true` | 보안 헤더 |
-| `GNSS_API_URL` | `http://127.0.0.1:8000` | GNSS FastAPI. 브라우저 `/api/gnss` 가 이 주소의 `/api`로 전달됩니다 |
+| `GNSS_API_URL` | `http://127.0.0.1:8000` | GNSS FastAPI. 브라우저 `/api/gnss` 가 이 주소의 `/api`로 전달됩니다. 내부 구간이며 HTTP가 기본입니다 |
+| `SSL_CERT_FILE` | 없음 | 공개 입구 인증서. `SSL_KEY_FILE`과 함께 있으면 HTTPS |
+| `SSL_KEY_FILE` | 없음 | 공개 입구 개인키. git에 올리지 않습니다 |
 
 `index.html`을 줄 때 `window.__APP_CONFIG__`에 FDSN 주소와 경로를 넣습니다.
 
-Docker Compose의 `app` 서비스는 `GNSS_API_URL`을 `http://gnss-api:8000`으로 덮어씁니다. 컨테이너 안의 Node가 `127.0.0.1:8000`을 보면 GNSS API가 아닙니다.
+Docker Compose의 `app` 서비스는 `GNSS_API_URL`을 `http://gnss-api:8000`으로 덮어씁니다. 컨테이너 안의 Node가 `127.0.0.1:8000`을 보면 GNSS API가 아닙니다. Node에서 uvicorn으로 가는 이 구간은 HTTP입니다. 브라우저가 보는 암호화는 Node 입구의 HTTPS입니다.
+
+### 3.3 HTTPS
+
+`SSL_CERT_FILE`과 `SSL_KEY_FILE`을 **둘 다** 두면 Node가 같은 `PORT`에서 HTTPS로 페이지와 `/api/*`를 받습니다. `/api/gaps`, `/api/groups`, `/api/gnss`, FDSN 프록시가 그 입구에 있습니다. 둘 중 하나만 있으면 서버는 시작하지 않습니다. 둘 다 비우면 지금처럼 HTTP입니다.
+
+로컬 시험 인증서:
+
+```powershell
+cd D:\dev\Data_Availability
+npm run certs:dev
+```
+
+이 명령은 `certs/dev.crt`와 `certs/dev.key`를 만듭니다. `.env`에 다음을 넣은 뒤 `npm start` 합니다.
+
+```text
+SSL_CERT_FILE=certs/dev.crt
+SSL_KEY_FILE=certs/dev.key
+```
+
+주소는 `https://localhost:3000/?useProxy=1` 과 `https://localhost:3000/gnss/` 입니다. 자체 서명이므로 브라우저가 경고를 냅니다. 사내 CA가 있으면 그 인증서와 키 경로로 같은 변수를 바꿉니다. `mkcert`로 만든 로컬 인증서도 같은 경로에 두면 됩니다. 개인키는 저장소에 커밋하지 않습니다.
+
+운영에서는 호스트의 인증서 디렉터리를 마운트하고, 프로세스 작업 디렉터리 기준 상대 경로를 `.env`에 적습니다. Compose는 `./certs`를 컨테이너 `/home/sc/DA/certs`에 읽기 전용으로 붙입니다. 키 파일은 컨테이너 사용자 `sc`가 읽을 수 있어야 합니다. 인증서를 이미지 안에 넣지 않습니다.
+
+HTTPS 페이지에서 지진 조회는 `?useProxy=1`이 있어야 합니다. 없으면 브라우저가 HTTP FDSNWS로 직접 가서 섞인 내용으로 막힐 수 있습니다. GNSS 화면은 `/api/gnss`로 같은 출처를 씁니다.
 
 ### 3.2 GNSS FastAPI (Influx 읽기)
 
@@ -165,14 +191,16 @@ docker compose up --build -d
 
 볼륨:
 
-- `app-data` → 지진 그룹 `data/station-groups.json`
+- `app-data` → 지진 그룹 `data/station-groups.json`. 파일이 없으면 이미지에 넣은 초기 그룹을 복사합니다.
 - `gnss-data` → GNSS 그룹 `/app/data/station-groups.json`. 파일이 없으면 이미지에 넣은 초기 그룹을 복사합니다.
 - `app-logs` → Node 로그
 
 열기:
 
-- 지진: `http://localhost:3000/?useProxy=1`
+- 지진: `http://localhost:3000/?useProxy=1` (`SSL_CERT_FILE`이 있으면 `https://`)
 - GNSS: `http://localhost:3000/gnss/`
+
+HTTPS를 쓰려면 `.env`에 `SSL_CERT_FILE`과 `SSL_KEY_FILE`을 넣고, 그 파일이 호스트 `./certs`에 있게 합니다. 컨테이너 안 경로는 `/home/sc/DA/certs/...` 가 아니라 작업 디렉터리 기준 `certs/파일명` 입니다. GNSS API는 컨테이너 네트워크의 `http://gnss-api:8000`으로 남습니다.
 
 ```powershell
 docker compose down
@@ -358,7 +386,7 @@ http://localhost:3000/api/gaps?product=gnss&start=2026-10-27T00:00:00Z&end=2026-
 이전에 띄운 `npm start`가 남아 있으면 코드가 바뀌어도 옛 프로세스가 응답합니다. 그 프로세스를 끝낸 뒤 다시 `npm start` 합니다. 포트는 `.env`의 `PORT`로 바꿉니다.
 
 **Docker 볼륨에 그룹이 비어 보임**  
-`app-data`, `gnss-data`가 이미지 안의 초기 파일을 가립니다. GNSS는 볼륨에 파일이 없을 때만 초기 `station-groups.json`을 복사합니다. 지진 그룹은 볼륨이 비어 있으면 화면에서 다시 저장합니다.
+`app-data`, `gnss-data`가 이미지 안의 초기 파일을 가립니다. 두 볼륨 모두 그룹 파일이 없을 때만 이미지에 넣은 `station-groups.json`을 복사합니다. 이미 빈 파일이 저장돼 있으면 그 파일을 유지합니다.
 
 ---
 

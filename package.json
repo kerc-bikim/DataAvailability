@@ -9,6 +9,7 @@
     "dev": "node server/index.js",
     "build:gnss": "npm ci --prefix gnss/web && npm run build --prefix gnss/web",
     "copy:vendor": "node scripts/copy-vendor.js",
+    "certs:dev": "node scripts/gen-dev-cert.js",
     "postinstall": "node scripts/copy-vendor.js"
   },
   "engines": {

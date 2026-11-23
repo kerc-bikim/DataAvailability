@@ -18,6 +18,12 @@ function parsePositiveInt(v, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+function envPath(name) {
+  const raw = process.env[name];
+  if (raw == null || String(raw).trim() === '') return '';
+  return path.resolve(process.cwd(), String(raw).trim());
+}
+
 function stripTrailingSlash(u) {
   return String(u || '').replace(/\/+$/, '');
 }
@@ -72,6 +78,8 @@ const config = {
   publicDir: path.resolve(__dirname, '..', 'public'),
   gnssApiUrl,
   gnssWebDir: path.resolve(__dirname, '..', 'public', 'gnss'),
+  sslCertFile: envPath('SSL_CERT_FILE'),
+  sslKeyFile: envPath('SSL_KEY_FILE'),
 };
 
 module.exports = config;

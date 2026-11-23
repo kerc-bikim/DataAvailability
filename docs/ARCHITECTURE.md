@@ -149,7 +149,7 @@ flowchart LR
   Gnss --> GnssData["볼륨 gnss-data"]
 ```
 
-- `app`: `Dockerfile`. Node 22, 비루트 `sc`. 이미지 빌드 때 GNSS 화면을 `public/gnss`에 넣습니다. `GNSS_API_URL`은 `http://gnss-api:8000` 입니다.
+- `app`: `Dockerfile`. Node 22. 이미지 빌드 때 GNSS 화면을 `public/gnss`에 넣습니다. 시작 스크립트가 볼륨 권한과 없는 그룹 파일을 맞춘 뒤 비루트 `sc`로 Node를 실행합니다. `SSL_CERT_FILE`과 `SSL_KEY_FILE`이 있으면 이 입구만 HTTPS입니다. `GNSS_API_URL`은 `http://gnss-api:8000` 입니다. `gnss-api`가 그룹 조회에 응답한 뒤에 올라옵니다.
 - `gnss-api`: `gnss/server/Dockerfile`. FastAPI가 Influx를 읽고, 그룹 파일은 볼륨 `/app/data` 입니다.
 - 오케스트레이션: `docker-compose.yml`. 호스트에는 3000만 엽니다.
 
