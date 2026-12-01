@@ -1429,6 +1429,14 @@
   setExportEnabled(false);
   showQuarterlyResults(false);
   loadGroupPicker();
+  const openSettingsBtn = document.getElementById('quarterlyOpenSettings');
+  if (openSettingsBtn) {
+    openSettingsBtn.addEventListener('click', () => {
+      if (window.AppTabs && typeof window.AppTabs.activate === 'function') {
+        window.AppTabs.activate('settings');
+      }
+    });
+  }
   queryBtn.addEventListener('click', runQuery);
   if (exportBtn) exportBtn.addEventListener('click', downloadExcel);
   if (gapBtn) gapBtn.addEventListener('click', downloadGaps);

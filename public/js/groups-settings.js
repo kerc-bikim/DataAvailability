@@ -130,6 +130,7 @@
     if (activeGroupId && targetGroupEl && !targetGroupEl.disabled) {
       targetGroupEl.value = activeGroupId;
     }
+    layoutVisibleMemberList();
   }
 
   function renderMembersInto(wrap, group) {
@@ -141,8 +142,10 @@
     const rows = members
       .map((m, i) => {
         const label = AvailTime.nslcLabel(m.network, m.station, m.location, m.channel);
+        const n = i + 1;
         return (
-          '<div class="group-member-item">' +
+          `<div class="group-member-item" data-index="${i}" data-origin="${i}">` +
+          `<span class="group-member-order" draggable="true" tabindex="0" title="끌어서 순서 변경" aria-label="${n}번. 끌거나 방향키로 순서를 바꿉니다.">${n}</span>` +
           `<span class="group-member-code">${DomEscape.escapeHtml(label)}</span>` +
           `<button type="button" data-action="remove-member" data-group="${DomEscape.escapeAttr(group.id)}" data-index="${i}" class="btn-danger remove-member-btn">삭제</button>` +
           '</div>'
@@ -151,9 +154,151 @@
       .join('');
     wrap.innerHTML =
       '<p class="group-member-caption">채널 (NET.STA.LOC.CHA)</p>' +
+      '<p class="hint group-member-hint">번호는 왼쪽 열의 위에서 아래로 이어집니다. 번호를 끌거나 방향키로 바꿀 수 있습니다.</p>' +
       '<div class="group-member-list">' +
       rows +
       '</div>';
+    const list = wrap.querySelector('.group-member-list');
+    if (list) bindMemberReorder(list, group.id);
+  }
+
+  let dragItem = null;
+  let dragSnapshot = null;
+  let dragDropped = false;
+
+  function renumberMembers(list) {
+    list.querySelectorAll('.group-member-item').forEach((item, i) => {
+      const badge = item.querySelector('.group-member-order');
+      if (!badge) return;
+      const n = i + 1;
+      badge.textContent = String(n);
+      badge.setAttribute('aria-label', `${n}번. 끌거나 방향키로 순서를 바꿉니다.`);
+    });
+  }
+
+  function insertionReference(list, x, y) {
+    const items = [...list.querySelectorAll('.group-member-item:not(.is-dragging)')];
+    let best = null;
+    let bestDist = Infinity;
+    items.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      const dx = x - (rect.left + rect.width / 2);
+      const dy = y - (rect.top + rect.height / 2);
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = { el, dy };
+      }
+    });
+    if (!best) return null;
+    if (best.dy < 0) return best.el;
+    let next = best.el.nextElementSibling;
+    if (next && next.classList.contains('is-dragging')) next = next.nextElementSibling;
+    return next;
+  }
+
+  function commitMemberOrder(groupId, list) {
+    const group = getGroup(groupId);
+    if (!group) return;
+    const items = [...list.querySelectorAll('.group-member-item')];
+    const order = items.map((el) => Number(el.dataset.origin));
+    if (order.length !== group.members.length) return;
+    if (order.some((i) => !Number.isFinite(i) || i < 0 || i >= group.members.length)) return;
+    if (order.every((origin, i) => origin === i)) return;
+    group.members = order.map((i) => group.members[i]);
+    items.forEach((el, i) => {
+      el.dataset.origin = String(i);
+      el.dataset.index = String(i);
+      const btn = el.querySelector('[data-action="remove-member"]');
+      if (btn) btn.setAttribute('data-index', String(i));
+    });
+    renumberMembers(list);
+    setDirty(true);
+    setStatus('채널 순서를 바꿨습니다. 저장을 눌러 반영하세요.');
+  }
+
+  function moveMemberBy(list, groupId, item, delta) {
+    const items = [...list.querySelectorAll('.group-member-item')];
+    const index = items.indexOf(item);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= items.length) return;
+    if (delta < 0) list.insertBefore(item, items[target]);
+    else list.insertBefore(item, items[target].nextElementSibling);
+    renumberMembers(list);
+    commitMemberOrder(groupId, list);
+    const moved = list.querySelectorAll('.group-member-item')[target];
+    const handle = moved && moved.querySelector('.group-member-order');
+    if (handle) handle.focus();
+  }
+
+  function bindMemberReorder(list, groupId) {
+    list.addEventListener('dragstart', (ev) => {
+      const handle = ev.target && ev.target.closest ? ev.target.closest('.group-member-order') : null;
+      if (!handle || !list.contains(handle)) return;
+      const item = handle.closest('.group-member-item');
+      if (!item) return;
+      dragItem = item;
+      dragSnapshot = [...list.querySelectorAll('.group-member-item')];
+      dragDropped = false;
+      item.classList.add('is-dragging');
+      ev.dataTransfer.effectAllowed = 'move';
+      try {
+        ev.dataTransfer.setData('text/plain', item.dataset.origin || '');
+        ev.dataTransfer.setDragImage(item, 20, 16);
+      } catch (_) {
+        /* ignore */
+      }
+    });
+    list.addEventListener('dragover', (ev) => {
+      if (!dragItem || !list.contains(dragItem)) return;
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+      const over = ev.target && ev.target.closest ? ev.target.closest('.group-member-item') : null;
+      if (over === dragItem) return;
+      const next = insertionReference(list, ev.clientX, ev.clientY);
+      if (next === dragItem) return;
+      if (next) list.insertBefore(dragItem, next);
+      else list.appendChild(dragItem);
+      renumberMembers(list);
+    });
+    list.addEventListener('drop', (ev) => {
+      if (!dragItem || !list.contains(dragItem)) return;
+      ev.preventDefault();
+      dragDropped = true;
+    });
+    list.addEventListener('dragend', () => {
+      if (!dragItem || !list.contains(dragItem)) {
+        dragItem = null;
+        dragSnapshot = null;
+        dragDropped = false;
+        return;
+      }
+      dragItem.classList.remove('is-dragging');
+      if (!dragDropped && dragSnapshot) {
+        dragSnapshot.forEach((node) => list.appendChild(node));
+        renumberMembers(list);
+      } else {
+        commitMemberOrder(groupId, list);
+      }
+      dragItem = null;
+      dragSnapshot = null;
+      dragDropped = false;
+    });
+    list.addEventListener('keydown', (ev) => {
+      const handle = ev.target && ev.target.closest ? ev.target.closest('.group-member-order') : null;
+      if (!handle || !list.contains(handle)) return;
+      if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight' && ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+      ev.preventDefault();
+      const item = handle.closest('.group-member-item');
+      if (!item) return;
+      const rows = Number(list.dataset.rows) || 1;
+      let delta = 1;
+      if (ev.key === 'ArrowUp') delta = -1;
+      else if (ev.key === 'ArrowDown') delta = 1;
+      else if (ev.key === 'ArrowLeft') delta = -rows;
+      else if (ev.key === 'ArrowRight') delta = rows;
+      moveMemberBy(list, groupId, item, delta);
+    });
   }
 
   function buildGroupCard(group, active) {
@@ -229,7 +374,39 @@
     return card;
   }
 
+  const memberListObserver = new ResizeObserver((entries) => {
+    entries.forEach((entry) => layoutMemberColumns(entry.target));
+  });
+
+  function layoutMemberColumns(list) {
+    if (!list || !list.isConnected) return;
+    const count = list.querySelectorAll('.group-member-item').length;
+    if (!count) return;
+    const width = list.clientWidth;
+    if (width < 40) return;
+    const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const minCol = 14.5 * root;
+    const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+    let cols = Math.floor((width + gap) / (minCol + gap));
+    cols = Math.max(1, Math.min(count, cols));
+    const rows = Math.ceil(count / cols);
+    if (list.dataset.cols === String(cols) && list.dataset.rows === String(rows) && list.style.gridAutoFlow === 'column') return;
+    list.dataset.cols = String(cols);
+    list.dataset.rows = String(rows);
+    list.style.gridAutoFlow = 'column';
+    list.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    list.style.gridTemplateRows = `repeat(${rows}, auto)`;
+  }
+
+  function layoutVisibleMemberList() {
+    editorListEl.querySelectorAll('.group-member-list').forEach((list) => {
+      memberListObserver.observe(list);
+      layoutMemberColumns(list);
+    });
+  }
+
   function renderAllGroups(preferredId) {
+    editorListEl.querySelectorAll('.group-member-list').forEach((list) => memberListObserver.unobserve(list));
     editorListEl.innerHTML = '';
     if (!draft.groups.length) {
       activeGroupId = '';
@@ -273,6 +450,7 @@
     editorListEl.appendChild(shell);
 
     refreshTargetGroupSelect(activeGroupId);
+    layoutVisibleMemberList();
   }
 
   const MAX_GROUPS = 50;

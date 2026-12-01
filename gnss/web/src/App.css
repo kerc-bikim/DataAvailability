@@ -92,6 +92,16 @@
   box-shadow: inset 0 -2px 0 #0f766e;
 }
 
+.product-link-api {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.product-link-api:hover {
+  border-color: #2563eb;
+}
+
 .mode-fdsn.app-shell-top {
   background: linear-gradient(180deg, #fff7ed 0%, var(--sticky-bg) 70%);
   border-bottom-color: #fdba74;
@@ -129,6 +139,10 @@
 .app-tab:hover {
   background: rgba(255, 255, 255, 0.75);
   color: var(--text);
+}
+
+.app-tab-aside {
+  margin-left: auto;
 }
 
 .app-tab.active {
@@ -616,6 +630,23 @@
 .empty-desc strong {
   color: var(--primary);
   font-weight: 600;
+}
+
+.inline-link {
+  appearance: none;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+.inline-link:hover {
+  color: var(--primary-hover);
 }
 
 .results {

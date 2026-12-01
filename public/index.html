@@ -23,14 +23,14 @@
       </nav>
 
       <nav class="app-tabs" role="tablist" aria-label="주요 메뉴">
-        <button type="button" class="app-tab" role="tab" aria-selected="false" data-tab="quarterly">분기 수신율</button>
-        <button type="button" class="app-tab" role="tab" aria-selected="false" data-tab="settings">그룹 설정</button>
-        <button type="button" class="app-tab active" role="tab" aria-selected="true" data-tab="availability">개별 가용성 조회</button>
+        <button type="button" class="app-tab active" role="tab" aria-selected="true" data-tab="quarterly">분기 수신율</button>
+        <button type="button" class="app-tab" role="tab" aria-selected="false" data-tab="availability">개별 가용성 조회</button>
+        <button type="button" class="app-tab app-tab-aside" role="tab" aria-selected="false" data-tab="settings">그룹 설정</button>
       </nav>
     </div>
 
     <!-- 가용성 조회 -->
-    <div id="panel-availability" class="tab-panel active" role="tabpanel">
+    <div id="panel-availability" class="tab-panel" role="tabpanel" hidden>
       <div class="workflow">
         <section class="step-panel step-panel-compact" aria-labelledby="avail-step1-title">
           <div class="compact-bar">
@@ -105,7 +105,7 @@
     </div>
 
     <!-- 분기 수신율 -->
-    <div id="panel-quarterly" class="tab-panel" role="tabpanel" hidden>
+    <div id="panel-quarterly" class="tab-panel active" role="tabpanel">
       <section class="step-panel step-panel-compact toolbar-panel" aria-labelledby="quarterly-toolbar-title">
         <div class="compact-bar">
           <div class="compact-label">
@@ -148,7 +148,7 @@
 
       <div id="quarterlyEmptyState" class="empty-state">
         <p class="empty-title">분기 수신율 결과가 여기에 표시됩니다</p>
-        <p class="empty-desc">연·분기와 조회할 그룹을 선택한 뒤 <strong>수신율 조회</strong>를 누르세요. 그룹이 없으면 <strong>그룹 설정</strong> 탭에서 먼저 등록하세요.</p>
+        <p class="empty-desc">연·분기와 조회할 그룹을 선택한 뒤 <strong>수신율 조회</strong>를 누르세요. 그룹이 없으면 <button type="button" class="inline-link" id="quarterlyOpenSettings">그룹 설정</button> 탭에서 먼저 등록하세요.</p>
       </div>
 
       <section id="quarterlyResults" class="quarterly-results" hidden></section>
@@ -285,9 +285,9 @@
             <div class="api-section" id="apiRequestFields">
               <h3>요청</h3>
               <div class="api-grid">
-                <label class="field" id="apiProductField">제품
+                <label class="field" id="apiProductField">데이터종류
                   <select id="apiProduct">
-                    <option value="fdsn">지진/공중음파</option>
+                    <option value="fdsn" selected>지진/공중음파</option>
                     <option value="gnss">GNSS</option>
                   </select>
                 </label>

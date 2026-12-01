@@ -281,6 +281,9 @@ export default function App() {
           <a className="product-link product-link-gnss active" href="/gnss/" aria-current="page">
             GNSS
           </a>
+          <a className="product-link product-link-api" href="/?tab=api">
+            API 작성
+          </a>
         </nav>
         <nav className="app-tabs" role="tablist" aria-label="주요 메뉴">
           <button
@@ -295,7 +298,7 @@ export default function App() {
           <button
             type="button"
             role="tab"
-            className={tab === 'groups' ? 'app-tab active' : 'app-tab'}
+            className={tab === 'groups' ? 'app-tab app-tab-aside active' : 'app-tab app-tab-aside'}
             aria-selected={tab === 'groups'}
             onClick={() => setTab('groups')}
           >
@@ -339,7 +342,7 @@ export default function App() {
       )}
       {tab === 'query' && error && <p className="error">{error}</p>}
       {tab === 'query' && loading && <p className="status">조회 중…</p>}
-      {tab === 'query' && !showResults && <EmptyState />}
+      {tab === 'query' && !showResults && <EmptyState onOpenGroups={() => setTab('groups')} />}
       {tab === 'query' && showResults && startIso && endIso && (
         <div className="results">
           <StationTable

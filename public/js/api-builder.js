@@ -35,7 +35,7 @@
     timeline: '그룹 하나, 또는 관측소 하나의 가용 구간입니다.',
     channels: '지진/공중음파 채널의 최종 수신율입니다.',
     gaps: '그룹 하나의 데이터 공백 목록입니다.',
-    groups: '선택한 제품에 등록된 그룹 목록입니다.',
+    groups: '선택한 데이터종류에 등록된 그룹 목록입니다.',
   };
   const formatLabel = { json: 'JSON', csv: 'CSV', text: '텍스트', xls: '엑셀', png: 'PNG', svg: 'SVG' };
   const hintEl = document.getElementById('apiGroupsHint');
@@ -313,6 +313,7 @@
     }
   }
 
+  productEl.value = 'fdsn';
   fillYears();
   syncFields();
   buildUrl();
