@@ -30,6 +30,7 @@ def test_period_query_returns_one_missing_hour(api, tmp_path) -> None:
     assert body["gaps"] == [
         {
             "station": "HDBG",
+            "channel": "",
             "start": "2026-10-27T02:00:00",
             "end": "2026-10-27T03:00:00",
             "seconds": 3600,

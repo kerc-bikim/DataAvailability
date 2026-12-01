@@ -42,12 +42,13 @@ describe('gap workbook', () => {
       HDBG_MISSING_HOUR,
     ])
     expect(rows).toEqual([
-      { station: 'HDBG', start: '2026-10-27T02:00:00', end: '2026-10-27T03:00:00', seconds: 3600 },
-      { station: 'SUWN', start: '2026-10-27T02:00:00', end: '2026-10-27T03:00:00', seconds: 3600 },
+      { station: 'HDBG', channel: '', start: '2026-10-27T02:00:00', end: '2026-10-27T03:00:00', seconds: 3600 },
+      { station: 'SUWN', channel: '', start: '2026-10-27T02:00:00', end: '2026-10-27T03:00:00', seconds: 3600 },
     ])
     const xml = buildGapWorkbook(rows)
     expect(xml).toContain('ss:Name="공백"')
     expect(xml).toContain('>관측소명<')
+    expect(xml).toContain('>채널명<')
     expect(xml).toContain('>공백시작시간<')
     expect(xml).toContain('>공백끝시간<')
     expect(xml).toContain('>공백기간(초)<')

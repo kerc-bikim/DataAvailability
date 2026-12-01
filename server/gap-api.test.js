@@ -35,6 +35,7 @@ test('one missing hour is 3600 seconds', () => {
   assert.deepEqual(rows, [
     {
       station: 'KG.AJD',
+      channel: 'ELE',
       start: '2026-10-27T02:00:00',
       end: '2026-10-27T03:00:00',
       seconds: 3600,
@@ -43,7 +44,7 @@ test('one missing hour is 3600 seconds', () => {
   assert.equal(HOUR, 3600000);
 });
 
-test('a covering channel removes the station gap', () => {
+test('each channel keeps its own gap', () => {
   const start = Date.parse(DAY);
   const end = Date.parse(NEXT);
   const rows = gapApi.collectStationGaps(
@@ -70,7 +71,15 @@ test('a covering channel removes the station gap', () => {
     start,
     end
   );
-  assert.deepEqual(rows, []);
+  assert.deepEqual(rows, [
+    {
+      station: 'KG.AJD',
+      channel: 'ELE',
+      start: '2026-10-27T02:00:00',
+      end: '2026-10-27T03:00:00',
+      seconds: 3600,
+    },
+  ]);
 });
 
 test('no epochs and no spans is one gap for the window', () => {
@@ -84,6 +93,7 @@ test('no epochs and no spans is one gap for the window', () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].seconds, 86400);
   assert.equal(rows[0].start, '2026-01-01T00:00:00');
+  assert.equal(rows[0].channel, 'ELE');
 });
 
 test('station xml keeps channel identity', () => {
@@ -105,8 +115,8 @@ test('csv quotes commas and keeps the gap header', () => {
   const csv = gapApi.gapsCsv([
     { station: 'KG.AJD', start: '2026-10-27T02:00:00', end: '2026-10-27T03:00:00', seconds: 3600 },
   ]);
-  assert.match(csv, /관측소명,공백시작시간,공백끝시간,공백기간\(초\)/);
-  assert.match(csv, /KG\.AJD,2026-10-27T02:00:00,2026-10-27T03:00:00,3600/);
+  assert.match(csv, /관측소명,채널명,공백시작시간,공백끝시간,공백기간\(초\)/);
+  assert.match(csv, /KG\.AJD,,2026-10-27T02:00:00,2026-10-27T03:00:00,3600/);
 });
 
 test('groups and gaps reject a missing product', async () => {
@@ -145,10 +155,21 @@ test('gnss json and csv come from the same upstream body', async () => {
   );
   assert.equal(json.status, 200);
   assert.equal(JSON.parse(json.body).gaps[0].seconds, 3600);
-  assert.match(csv.body, /HDBG,2026-01-02T00:00:00,2026-01-02T01:00:00,3600/);
+  assert.match(csv.body, /HDBG,,2026-01-02T00:00:00,2026-01-02T01:00:00,3600/);
+  const text = await gapApi.handle(
+    { method: 'GET' },
+    null,
+    '/api/gaps',
+    '?product=gnss&year=2026&period=1&group=west&format=text',
+    { fetchJson: async () => upstream }
+  );
+  assert.equal(text.status, 200);
+  assert.equal(text.contentType, 'text/plain; charset=utf-8');
+  assert.match(text.body, /관측소명\t채널명\t공백시작시간\t공백끝시간\t공백기간\(초\)/);
+  assert.match(text.body, /HDBG\t\t2026-01-02T00:00:00\t2026-01-02T01:00:00\t3600/);
 });
 
-test('fdsn request rolls a station up from channel coverage', async () => {
+test('fdsn gaps keep the channel that is missing data', async () => {
   const groups = {
     groups: [
       {
@@ -204,5 +225,13 @@ test('fdsn request rolls a station up from channel coverage', async () => {
   assert.equal(result.status, 200);
   const body = JSON.parse(result.body);
   assert.equal(body.groupName, 'KG1그룹');
-  assert.deepEqual(body.gaps, []);
+  assert.deepEqual(body.gaps, [
+    {
+      station: 'KG.AJD',
+      channel: 'ELE',
+      start: '2026-10-27T02:00:00',
+      end: '2026-10-27T03:00:00',
+      seconds: 3600,
+    },
+  ]);
 });

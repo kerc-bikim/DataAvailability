@@ -28,6 +28,7 @@ function cell(value: string | number | null, kind: 'string' | 'number'): string 
 
 export type GapRow = {
   station: string
+  channel: string
   start: string
   end: string
   seconds: number
@@ -45,6 +46,7 @@ export function gapRows(stations: StationRow[]): GapRow[] {
       if (!start || !end || !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) continue
       rows.push({
         station: station.station,
+        channel: '',
         start,
         end,
         seconds: Math.round((endMs - startMs) / 1000),
@@ -52,8 +54,8 @@ export function gapRows(stations: StationRow[]): GapRow[] {
       })
     }
   }
-  rows.sort((a, b) => a.station.localeCompare(b.station) || a.startMs - b.startMs)
-  return rows.map(({ station, start, end, seconds }) => ({ station, start, end, seconds }))
+  rows.sort((a, b) => a.station.localeCompare(b.station) || a.channel.localeCompare(b.channel) || a.startMs - b.startMs)
+  return rows.map(({ station, channel, start, end, seconds }) => ({ station, channel, start, end, seconds }))
 }
 
 function integerCell(value: number): string {
@@ -105,13 +107,14 @@ export function buildRateWorkbook(sheet: RateSheet): string {
 export function buildGapWorkbook(rows: GapRow[]): string {
   const header =
     cell('관측소명', 'string') +
+    cell('채널명', 'string') +
     cell('공백시작시간', 'string') +
     cell('공백끝시간', 'string') +
     cell('공백기간(초)', 'string')
   const body = rows
     .map(
       (row) =>
-        `<Row>${cell(row.station, 'string')}${cell(row.start, 'string')}${cell(row.end, 'string')}${integerCell(row.seconds)}</Row>`,
+        `<Row>${cell(row.station, 'string')}${cell(row.channel || '', 'string')}${cell(row.start, 'string')}${cell(row.end, 'string')}${integerCell(row.seconds)}</Row>`,
     )
     .join('')
   return workbook('공백', `<Row>${header}</Row>${body}`)

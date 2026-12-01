@@ -25,6 +25,7 @@
         <button type="button" class="app-tab" role="tab" aria-selected="false" data-tab="quarterly">분기 수신율</button>
         <button type="button" class="app-tab" role="tab" aria-selected="false" data-tab="settings">그룹 설정</button>
         <button type="button" class="app-tab active" role="tab" aria-selected="true" data-tab="availability">개별 가용성 조회</button>
+        <button type="button" class="app-tab" role="tab" aria-selected="false" data-tab="api">API 작성</button>
       </nav>
     </div>
 
@@ -253,6 +254,128 @@
         <div id="groupsEditorList" class="groups-editor-list"></div>
       </section>
     </div>
+
+    <div id="panel-api" class="tab-panel" role="tabpanel" hidden>
+      <section class="step-panel" aria-labelledby="api-builder-title">
+        <div class="step-header">
+          <span class="step-num" aria-hidden="true">1</span>
+          <div>
+            <h2 id="api-builder-title">API 작성</h2>
+            <p class="step-desc">종류와 조건을 고르면 주소가 만들어집니다. 지진/공중음파와 GNSS를 이 화면에서 같이 고릅니다.</p>
+          </div>
+        </div>
+        <div class="step-body">
+          <div class="field-row">
+            <label class="field">종류
+              <select id="apiKind">
+                <option value="rates">수신율 표</option>
+                <option value="chart">수신율 차트</option>
+                <option value="timeline">타임라인</option>
+                <option value="channels">채널 최종 표</option>
+                <option value="gaps">공백</option>
+                <option value="groups">그룹 목록</option>
+              </select>
+            </label>
+            <label class="field">제품
+              <select id="apiProduct">
+                <option value="fdsn">지진/공중음파</option>
+                <option value="gnss">GNSS</option>
+              </select>
+            </label>
+            <label class="field">형식
+              <select id="apiFormat"></select>
+            </label>
+          </div>
+
+          <div id="apiWindowFields" class="field-row">
+            <label class="field" id="apiModeField">기간 방식
+              <select id="apiMode">
+                <option value="period">연도·기간</option>
+                <option value="range">시작·끝</option>
+              </select>
+            </label>
+            <label class="field" id="apiYearField">연도
+              <select id="apiYear"></select>
+            </label>
+            <label class="field" id="apiPeriodField">기간
+              <select id="apiPeriod">
+                <option value="1">1분기</option>
+                <option value="2">2분기</option>
+                <option value="3">3분기</option>
+                <option value="4">4분기</option>
+                <option value="all">전체</option>
+              </select>
+            </label>
+            <label class="field" id="apiStartField">시작 <input type="text" id="apiStart" placeholder="2026-10-01T00:00:00Z" autocomplete="off" /></label>
+            <label class="field" id="apiEndField">끝 <input type="text" id="apiEnd" placeholder="2026-10-02T00:00:00Z" autocomplete="off" /></label>
+          </div>
+
+          <div id="apiTargetFields" class="field-row">
+            <label class="field" id="apiGroupsField">그룹
+              <select id="apiGroups" multiple size="6"></select>
+            </label>
+            <p id="apiGroupsHint" class="hint">그룹 목록을 불러오는 중…</p>
+          </div>
+
+          <div id="apiTimelineFields" class="field-row">
+            <label class="field">관측소
+              <input type="text" id="apiTimelineStation" placeholder="비우면 그룹 칸" autocomplete="off" />
+            </label>
+            <label class="field">범위
+              <select id="apiScope">
+                <option value="period">기간 전체</option>
+                <option value="month">월</option>
+              </select>
+            </label>
+            <label class="field" id="apiMonthField">월
+              <input type="number" id="apiMonth" min="1" max="12" value="1" />
+            </label>
+          </div>
+
+          <div id="apiChartFields" class="field-row">
+            <label class="field">범례 <input type="text" id="apiLegend" placeholder="비우면 기간 이름" autocomplete="off" /></label>
+            <label class="field">Y 최소 <input type="number" id="apiYmin" value="0" /></label>
+            <label class="field">Y 최대 <input type="number" id="apiYmax" value="100" /></label>
+            <label class="field">데이터 레이블
+              <select id="apiLabels">
+                <option value="1">표시</option>
+                <option value="0">숨김</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="apiChannelFields" class="field-row">
+            <label class="field">시작 <input type="text" id="apiChannelStart" placeholder="2026-01-01" autocomplete="off" /></label>
+            <label class="field">끝 <input type="text" id="apiChannelEnd" placeholder="2026-01-01" autocomplete="off" /></label>
+            <label class="field">네트워크 <input type="text" id="apiNetwork" placeholder="KG" autocomplete="off" /></label>
+            <label class="field">관측소 <input type="text" id="apiChannelStation" placeholder="AJD" autocomplete="off" /></label>
+            <label class="field">채널 <input type="text" id="apiChannel" placeholder="HHZ" autocomplete="off" /></label>
+            <label class="field">위치 <input type="text" id="apiLocation" placeholder="비우면 전체" autocomplete="off" /></label>
+          </div>
+        </div>
+      </section>
+
+      <section class="step-panel" aria-labelledby="api-url-title">
+        <div class="step-header">
+          <span class="step-num" aria-hidden="true">2</span>
+          <div>
+            <h2 id="api-url-title">주소</h2>
+            <p class="step-desc">주소 복사는 전체를 클립보드에 넣습니다. 결과 보기는 이 주소로 요청합니다.</p>
+          </div>
+        </div>
+        <div class="step-body">
+          <input type="text" id="apiUrl" class="api-url" readonly />
+          <div class="btn-row">
+            <button type="button" id="apiCopyBtn" class="btn btn-secondary">주소 복사</button>
+            <button type="button" id="apiRunBtn" class="btn btn-primary">결과 보기</button>
+          </div>
+          <p id="apiStatus" class="status-line" aria-live="polite"></p>
+          <div id="apiError" class="error" role="alert"></div>
+          <pre id="apiPreviewText" class="api-preview-text" hidden></pre>
+          <img id="apiPreviewImage" class="api-preview-image" alt="API 결과 이미지" hidden />
+        </div>
+      </section>
+    </div>
   </div>
 
   <script src="js/core/errors.js"></script>
@@ -265,6 +388,7 @@
   <script src="js/summary.js"></script>
   <script src="js/groups-api.js"></script>
   <script src="js/tabs.js"></script>
+  <script src="js/api-builder.js"></script>
   <script src="js/groups-settings.js"></script>
   <script src="js/quarterly.js"></script>
   <script src="js/app.js"></script>

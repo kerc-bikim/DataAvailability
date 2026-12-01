@@ -13,6 +13,7 @@ const logger = require('./logger');
 const { sendJsonError } = require('./http-errors');
 const stationGroups = require('./station-groups');
 const gapApi = require('./gap-api');
+const ratesApi = require('./rates-api');
 const tls = require('./tls');
 
 const MAX_GROUPS_BODY = 512 * 1024;
@@ -572,12 +573,18 @@ function createServer() {
       serveGnss(req, res, pathname);
       return;
     }
-    if (pathname === '/api/gaps' || pathname === '/api/groups') {
+    if (
+      pathname === '/api/gaps' ||
+      pathname === '/api/groups' ||
+      pathname === '/api/rates' ||
+      pathname.startsWith('/api/rates/')
+    ) {
       if (req.method === 'OPTIONS') {
         handleCorsPreflight(req, res, false);
         return;
       }
-      gapApi
+      const api = pathname === '/api/gaps' || pathname === '/api/groups' ? gapApi : ratesApi;
+      api
         .handle(req, res, pathname, search)
         .then((result) => {
           const headers = securityHeaders(
@@ -586,18 +593,26 @@ function createServer() {
               'Cache-Control': 'no-store',
             })
           );
+          if (result.disposition) headers['Content-Disposition'] = result.disposition;
+          if (result.body != null && result.body !== '') {
+            headers['Content-Length'] = Buffer.byteLength(result.body);
+          }
+          res.writeHead(result.status, headers);
           if (req.method === 'HEAD') {
-            res.writeHead(result.status, headers);
             res.end();
             return;
           }
-          res.writeHead(result.status, headers);
           res.end(result.body || '');
         })
         .catch((error) => {
-          logger.error('gap_api_failed', { message: error && error.message });
+          logger.error('public_api_failed', { message: error && error.message, path: pathname });
           if (!res.headersSent) {
-            sendJsonError(res, 500, '공백을 조회하지 못했습니다.', 'GAP_QUERY_ERROR');
+            sendJsonError(
+              res,
+              500,
+              api === gapApi ? '공백을 조회하지 못했습니다.' : '수신율을 조회하지 못했습니다.',
+              api === gapApi ? 'GAP_QUERY_ERROR' : 'RATE_QUERY_ERROR'
+            );
           }
         });
       return;

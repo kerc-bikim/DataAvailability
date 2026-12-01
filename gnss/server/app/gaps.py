@@ -43,12 +43,13 @@ def flat_gaps(rows: list[StationAvailability]) -> list[FlatGap]:
             items.append(
                 FlatGap(
                     station=row.station,
+                    channel="",
                     start=format_plain(start),
                     end=format_plain(end),
                     seconds=seconds,
                 )
             )
-    items.sort(key=lambda item: (item.station, item.start))
+    items.sort(key=lambda item: (item.station, item.channel, item.start))
     return items
 
 

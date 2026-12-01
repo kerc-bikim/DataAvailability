@@ -1,5 +1,5 @@
 /**
- * 상단 탭 전환: availability | quarterly | settings
+ * 상단 탭 전환: availability | quarterly | settings | api
  * 그룹 설정에 미저장 변경이 있으면 다른 탭 이동 전 확인
  */
 (function () {
@@ -8,6 +8,7 @@
     availability: document.getElementById('panel-availability'),
     quarterly: document.getElementById('panel-quarterly'),
     settings: document.getElementById('panel-settings'),
+    api: document.getElementById('panel-api'),
   };
 
   let currentTab = 'availability';

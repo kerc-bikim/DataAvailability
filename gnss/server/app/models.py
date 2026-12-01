@@ -44,6 +44,7 @@ class AvailabilityResponse(BaseModel):
 
 class FlatGap(BaseModel):
     station: str
+    channel: str = Field(default="", description="Channel code after the station. Empty for GNSS.")
     start: str = Field(description="UTC gap start, YYYY-MM-DDTHH:MM:SS")
     end: str = Field(description="UTC gap end, exclusive, YYYY-MM-DDTHH:MM:SS")
     seconds: int

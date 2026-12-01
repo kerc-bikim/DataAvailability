@@ -11,6 +11,7 @@ from app.gaps import gap_list_response, period_window
 from app.groups import GroupStore, StationGroupDocument, default_groups_path
 from app.influx import InfluxQLClient, InfluxQueryError, list_all_stations, load_window
 from app.models import AvailabilityResponse, GapListResponse, SummaryResponse
+from app.rates import build_rate_table
 from app.service import (
     availability_response,
     build_rows,
@@ -177,6 +178,68 @@ def _gap_stations(store: GroupStore, sta: str, group: str) -> tuple[str, str | N
     if not chosen_sta:
         raise ValueError("group 또는 sta가 필요합니다.")
     return chosen_sta, None, None
+
+
+@router.get("/api/availability/rates")
+def availability_rates(
+    year: int | None = None,
+    period: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    sta: str = "",
+    group: str = "",
+    settings: Settings = Depends(get_settings),
+    client: InfluxQLClient = Depends(get_influx),
+    store: GroupStore = Depends(get_group_store),
+) -> dict:
+    try:
+        window, chosen_year, chosen_period = _gap_window(year, period, start, end)
+        stations, group_id, group_name = _gap_stations(store, sta, group)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if stations == "" and group_id is not None:
+        rows = []
+    else:
+        filters = Filters(
+            sta=stations,
+            start=window[0],
+            end=window[1],
+            threshold=settings.threshold,
+            orderby="station",
+        )
+        rows = _rows(filters, settings, client, extent=False)
+    table = build_rate_table(rows, window[0], window[1])
+    name = group_name if group_name is not None else (sta.strip() or None)
+    return {
+        "year": chosen_year,
+        "period": chosen_period,
+        "group": group_id,
+        "groupName": name,
+        "start": format_time(window[0]),
+        "end": format_time(window[1]),
+        "columns": table["columns"],
+        "columnRanges": [
+            {
+                "label": item["label"],
+                "start": format_time(item["start"]),
+                "end": format_time(item["end"]),
+            }
+            for item in table["columnRanges"]
+        ],
+        "periodTitle": table["periodTitle"],
+        "average": table["average"],
+        "groupAverage": table["groupAverage"],
+        "stations": [
+            {
+                "station": row.station,
+                "cells": cells,
+                "timespans": [span.model_dump() for span in row.timespans],
+            }
+            for row, cells in zip(table["stations"], table["cells"], strict=True)
+        ],
+    }
 
 
 @router.get("/api/availability/summary", response_model=SummaryResponse)

@@ -269,8 +269,8 @@
   }
 
   /**
-   * 관측소 공백: 조회 구간 안에서 운영 중인 시간 중, 그 관측소의 어떤 채널에도 수신이 없는 구간.
-   * 같은 관측소가 여러 그룹에 있으면 채널을 한 번만 합친다.
+   * 채널 공백: 조회 구간 안에서 그 채널이 운영 중인데 수신이 없는 구간.
+   * 같은 채널이 여러 그룹에 있으면 한 번만 적는다. 채널명은 관측소 코드 다음이다.
    */
   function collectStationGaps(startMs, endMs) {
     const byStation = new Map();
@@ -285,43 +285,44 @@
       .sort((a, b) => a.localeCompare(b))
       .forEach((station) => {
         const seen = new Set();
-        let operating = [];
-        let available = [];
         byStation.get(station).forEach((channel) => {
           const member = channel && channel.member;
           const key = member ? memberKey(member) : '';
           if (key && seen.has(key)) return;
           if (key) seen.add(key);
-          const channelOp = AvailTime.clipEpochsToRange(channel.epochs, startMs, endMs);
-          operating = AvailTime.mergeMsIntervals(operating.concat(channelOp));
-          const channelAvailable = AvailTime.availableInsideEpochs(channel.timespans, channelOp);
-          available = AvailTime.mergeMsIntervals(available.concat(channelAvailable));
-        });
-        AvailTime.gapsInsideEpochs(available, operating).forEach(([gapStart, gapEnd]) => {
-          const start = formatIso8601(gapStart);
-          const end = formatIso8601(gapEnd);
-          if (!start || !end || gapEnd <= gapStart) return;
-          rows.push({
-            station,
-            start,
-            end,
-            seconds: Math.round((gapEnd - gapStart) / 1000),
+          const operating = AvailTime.clipEpochsToRange(channel.epochs, startMs, endMs);
+          const available = AvailTime.availableInsideEpochs(channel.timespans, operating);
+          AvailTime.gapsInsideEpochs(available, operating).forEach(([gapStart, gapEnd]) => {
+            const start = formatIso8601(gapStart);
+            const end = formatIso8601(gapEnd);
+            if (!start || !end || gapEnd <= gapStart) return;
+            rows.push({
+              station,
+              channel: member && member.channel ? String(member.channel) : '',
+              start,
+              end,
+              seconds: Math.round((gapEnd - gapStart) / 1000),
+            });
           });
         });
       });
+    rows.sort(
+      (a, b) => a.station.localeCompare(b.station) || a.channel.localeCompare(b.channel) || a.start.localeCompare(b.start)
+    );
     return rows;
   }
 
   function buildGapExcelXml(rows) {
     const header =
       excelCell('관측소명', 'String') +
+      excelCell('채널명', 'String') +
       excelCell('공백시작시간', 'String') +
       excelCell('공백끝시간', 'String') +
       excelCell('공백기간(초)', 'String');
     const body = rows
       .map(
         (row) =>
-          `<Row>${excelCell(row.station, 'String')}${excelCell(row.start, 'String')}${excelCell(row.end, 'String')}${excelCell(row.seconds, 'Integer')}</Row>`
+          `<Row>${excelCell(row.station, 'String')}${excelCell(row.channel || '', 'String')}${excelCell(row.start, 'String')}${excelCell(row.end, 'String')}${excelCell(row.seconds, 'Integer')}</Row>`
       )
       .join('');
     return (

@@ -1413,3 +1413,27 @@ td.rate-click {
     align-self: flex-start;
   }
 }
+
+.api-url {
+  width: 100%;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--text-sm);
+}
+
+.api-preview-text {
+  margin: 0;
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--text-sm);
+}
+
+.api-preview-image {
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+}
+
+#apiGroups {
+  min-width: 16rem;
+}

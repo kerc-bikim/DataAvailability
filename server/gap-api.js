@@ -50,7 +50,11 @@ function isoFromMs(ms) {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-/** 화면 collectStationGaps와 같다. 운영 중 어떤 채널에도 수신이 없는 구간. */
+function channelCode(member) {
+  return member && member.channel ? String(member.channel) : '';
+}
+
+/** 화면과 같다. 채널마다, 그 채널의 운영 시간 중 수신이 없는 구간. */
 function collectStationGaps(entries, startMs, endMs) {
   const byStation = new Map();
   for (const cached of entries || []) {
@@ -62,30 +66,30 @@ function collectStationGaps(entries, startMs, endMs) {
   const rows = [];
   for (const station of Array.from(byStation.keys()).sort((a, b) => a.localeCompare(b))) {
     const seen = new Set();
-    let operating = [];
-    let available = [];
     for (const channel of byStation.get(station)) {
       const member = channel && channel.member;
       const key = member ? FdsnBatch.memberKey(member) : '';
       if (key && seen.has(key)) continue;
       if (key) seen.add(key);
-      const channelOp = AvailTime.clipEpochsToRange(channel.epochs, startMs, endMs);
-      operating = AvailTime.mergeMsIntervals(operating.concat(channelOp));
-      const channelAvailable = AvailTime.availableInsideEpochs(channel.timespans, channelOp);
-      available = AvailTime.mergeMsIntervals(available.concat(channelAvailable));
-    }
-    for (const [gapStart, gapEnd] of AvailTime.gapsInsideEpochs(available, operating)) {
-      const start = formatIso(gapStart);
-      const end = formatIso(gapEnd);
-      if (!start || !end || gapEnd <= gapStart) continue;
-      rows.push({
-        station,
-        start,
-        end,
-        seconds: Math.round((gapEnd - gapStart) / 1000),
-      });
+      const operating = AvailTime.clipEpochsToRange(channel.epochs, startMs, endMs);
+      const available = AvailTime.availableInsideEpochs(channel.timespans, operating);
+      for (const [gapStart, gapEnd] of AvailTime.gapsInsideEpochs(available, operating)) {
+        const start = formatIso(gapStart);
+        const end = formatIso(gapEnd);
+        if (!start || !end || gapEnd <= gapStart) continue;
+        rows.push({
+          station,
+          channel: channelCode(member),
+          start,
+          end,
+          seconds: Math.round((gapEnd - gapStart) / 1000),
+        });
+      }
     }
   }
+  rows.sort(
+    (a, b) => a.station.localeCompare(b.station) || a.channel.localeCompare(b.channel) || a.start.localeCompare(b.start)
+  );
   return rows;
 }
 
@@ -95,11 +99,13 @@ function csvCell(value) {
   return text;
 }
 
+function gapLine(row) {
+  return [row.station, row.channel || '', row.start, row.end, row.seconds];
+}
+
 function gapsCsv(rows) {
-  const lines = ['관측소명,공백시작시간,공백끝시간,공백기간(초)'];
-  for (const row of rows) {
-    lines.push([row.station, row.start, row.end, row.seconds].map(csvCell).join(','));
-  }
+  const lines = ['관측소명,채널명,공백시작시간,공백끝시간,공백기간(초)'];
+  for (const row of rows) lines.push(gapLine(row).map(csvCell).join(','));
   return `\uFEFF${lines.join('\n')}\n`;
 }
 
@@ -111,15 +117,40 @@ function groupsCsv(groups) {
   return `\uFEFF${lines.join('\n')}\n`;
 }
 
+function textCell(value) {
+  return value == null ? '' : String(value).replace(/[\t\r\n]/g, ' ');
+}
+
+function textTable(header, rows) {
+  const lines = [header.map(textCell).join('\t')];
+  for (const row of rows) lines.push(row.map(textCell).join('\t'));
+  return `${lines.join('\n')}\n`;
+}
+
+function gapsText(rows) {
+  return textTable(
+    ['관측소명', '채널명', '공백시작시간', '공백끝시간', '공백기간(초)'],
+    (rows || []).map(gapLine)
+  );
+}
+
+function groupsText(groups) {
+  return textTable(
+    ['id', 'name', 'count'],
+    (groups || []).map((group) => [group.id, group.name, group.count])
+  );
+}
+
 function parseSearch(search) {
   const text = search && search.startsWith('?') ? search.slice(1) : search || '';
   return new URLSearchParams(text);
 }
 
 function readFormat(params) {
-  const format = (params.get('format') || 'json').trim().toLowerCase();
-  if (format !== 'json' && format !== 'csv') {
-    throw Object.assign(new Error('format은 json 또는 csv 입니다.'), { status: 400, code: 'BAD_FORMAT' });
+  let format = (params.get('format') || 'json').trim().toLowerCase();
+  if (format === 'txt') format = 'text';
+  if (format !== 'json' && format !== 'csv' && format !== 'text') {
+    throw Object.assign(new Error('format은 json, csv 또는 text 입니다.'), { status: 400, code: 'BAD_FORMAT' });
   }
   return format;
 }
@@ -402,11 +433,17 @@ async function handle(req, res, pathname, search, deps = {}) {
     if (pathname === '/api/groups') {
       const groups = product === 'gnss' ? await gnssGroups(fetchJson) : fdsnGroups(readGroups);
       if (format === 'csv') return { status: 200, body: groupsCsv(groups), contentType: 'text/csv; charset=utf-8' };
+      if (format === 'text') {
+        return { status: 200, body: groupsText(groups), contentType: 'text/plain; charset=utf-8' };
+      }
       return { status: 200, body: JSON.stringify({ product, groups }), contentType: 'application/json; charset=utf-8' };
     }
     if (pathname === '/api/gaps') {
       const payload = product === 'gnss' ? await gnssGaps(params, fetchJson) : await fdsnGaps(params, fetchText, readGroups);
       if (format === 'csv') return { status: 200, body: gapsCsv(payload.gaps || []), contentType: 'text/csv; charset=utf-8' };
+      if (format === 'text') {
+        return { status: 200, body: gapsText(payload.gaps || []), contentType: 'text/plain; charset=utf-8' };
+      }
       return { status: 200, body: JSON.stringify(payload), contentType: 'application/json; charset=utf-8' };
     }
     return errorResult(404, '요청한 리소스가 없습니다.', 'NOT_FOUND');
@@ -431,6 +468,8 @@ module.exports = {
   collectStationGaps,
   gapsCsv,
   groupsCsv,
+  gapsText,
+  groupsText,
   parseStationXml,
   loadFdsnEntries,
 };
