@@ -5,15 +5,16 @@ const http = require('http');
 const https = require('https');
 const config = require('./config');
 const stationGroups = require('./station-groups');
+const { readLang, say } = require('./api-text');
 require('../public/js/core/time.js');
 const FdsnBatch = require('../public/js/fdsn-batch.js');
 
 const AvailTime = global.AvailTime;
 
-function periodRange(year, period) {
+function periodRange(year, period, lang = 'en') {
   const text = String(period || '').trim().toLowerCase();
   if (!Number.isInteger(year) || year < 1970 || year > 2100) {
-    throw new Error('year는 1970부터 2100까지입니다.');
+    throw Object.assign(new Error(say(lang, 'yearRange')), { status: 400, code: 'BAD_QUERY' });
   }
   if (text === 'all') {
     return {
@@ -24,7 +25,7 @@ function periodRange(year, period) {
     };
   }
   if (!['1', '2', '3', '4'].includes(text)) {
-    throw new Error('period는 1, 2, 3, 4 또는 all 입니다.');
+    throw Object.assign(new Error(say(lang, 'periodValues')), { status: 400, code: 'BAD_QUERY' });
   }
   const quarter = Number(text);
   const startMonth = (quarter - 1) * 3;
@@ -103,8 +104,12 @@ function gapLine(row) {
   return [row.station, row.channel || '', row.start, row.end, row.seconds];
 }
 
-function gapsCsv(rows) {
-  const lines = ['관측소명,채널명,공백시작시간,공백끝시간,공백기간(초)'];
+function gapHeader(lang) {
+  return [say(lang, 'gapStation'), say(lang, 'gapChannel'), say(lang, 'gapStart'), say(lang, 'gapEnd'), say(lang, 'gapSeconds')];
+}
+
+function gapsCsv(rows, lang = 'en') {
+  const lines = [gapHeader(lang).join(',')];
   for (const row of rows) lines.push(gapLine(row).map(csvCell).join(','));
   return `\uFEFF${lines.join('\n')}\n`;
 }
@@ -127,11 +132,8 @@ function textTable(header, rows) {
   return `${lines.join('\n')}\n`;
 }
 
-function gapsText(rows) {
-  return textTable(
-    ['관측소명', '채널명', '공백시작시간', '공백끝시간', '공백기간(초)'],
-    (rows || []).map(gapLine)
-  );
+function gapsText(rows, lang = 'en') {
+  return textTable(gapHeader(lang), (rows || []).map(gapLine));
 }
 
 function groupsText(groups) {
@@ -150,7 +152,10 @@ function readFormat(params) {
   let format = (params.get('format') || 'json').trim().toLowerCase();
   if (format === 'txt') format = 'text';
   if (format !== 'json' && format !== 'csv' && format !== 'text') {
-    throw Object.assign(new Error('format은 json, csv 또는 text 입니다.'), { status: 400, code: 'BAD_FORMAT' });
+    throw Object.assign(new Error(say(readLang(params), 'format', { list: 'json, csv, text' })), {
+      status: 400,
+      code: 'BAD_FORMAT',
+    });
   }
   return format;
 }
@@ -158,7 +163,7 @@ function readFormat(params) {
 function readProduct(params) {
   const product = (params.get('product') || '').trim().toLowerCase();
   if (product !== 'fdsn' && product !== 'gnss') {
-    throw Object.assign(new Error('product는 fdsn 또는 gnss 입니다.'), { status: 400, code: 'BAD_PRODUCT' });
+    throw Object.assign(new Error(say(readLang(params), 'product')), { status: 400, code: 'BAD_PRODUCT' });
   }
   return product;
 }
@@ -274,7 +279,7 @@ async function fetchGnss(url) {
   return { status: response.status, body };
 }
 
-async function loadFdsnEntries(members, startMs, endMs, fetchText) {
+async function loadFdsnEntries(members, startMs, endMs, fetchText, lang = 'en') {
   const usable = (members || []).filter((member) => FdsnBatch.isUsableMember(member));
   const jobs = FdsnBatch.buildJobs(usable);
   const timespans = new Map();
@@ -314,7 +319,7 @@ async function loadFdsnEntries(members, startMs, endMs, fetchText) {
     }
   });
   if (networkFailure && jobs.length > 0 && [...timespans.values()].every((spans) => spans.length === 0)) {
-    const error = new Error('FDSNWS에 연결할 수 없습니다.');
+    const error = new Error(say(lang, 'fdsnDown'));
     error.status = 502;
     error.code = 'FDSN_UPSTREAM_ERROR';
     throw error;
@@ -350,10 +355,10 @@ function findFdsnGroup(id, readGroups) {
   return ((doc && doc.groups) || []).find((group) => group.id === id) || null;
 }
 
-async function gnssGroups(fetchJson) {
+async function gnssGroups(fetchJson, lang = 'en') {
   const response = await fetchJson(`${config.gnssApiUrl}/api/station-groups`);
   if (response.status < 200 || response.status >= 300 || !response.body) {
-    const error = new Error('GNSS 그룹을 읽지 못했습니다.');
+    const error = new Error(say(lang, 'gnssGroups'));
     error.status = response.status >= 400 && response.status < 600 ? response.status : 502;
     error.code = 'GNSS_UPSTREAM_ERROR';
     throw error;
@@ -365,7 +370,7 @@ async function gnssGroups(fetchJson) {
   }));
 }
 
-async function gnssGaps(params, fetchJson) {
+async function gnssGaps(params, fetchJson, lang = 'en') {
   const query = new URLSearchParams();
   for (const key of ['year', 'period', 'start', 'end', 'sta', 'group']) {
     const value = params.get(key);
@@ -373,7 +378,7 @@ async function gnssGaps(params, fetchJson) {
   }
   const response = await fetchJson(`${config.gnssApiUrl}/api/availability/gaps?${query}`);
   if (response.status < 200 || response.status >= 300 || !response.body) {
-    const detail = response.body && response.body.detail ? String(response.body.detail) : 'GNSS 공백을 조회하지 못했습니다.';
+    const detail = response.body && response.body.detail ? String(response.body.detail) : say(lang, 'gnssGaps');
     const error = new Error(detail);
     error.status = response.status >= 400 && response.status < 600 ? response.status : 502;
     error.code = 'GNSS_UPSTREAM_ERROR';
@@ -382,30 +387,30 @@ async function gnssGaps(params, fetchJson) {
   return { product: 'gnss', ...response.body };
 }
 
-async function fdsnGaps(params, fetchText, readGroups) {
+async function fdsnGaps(params, fetchText, readGroups, lang = 'en') {
   const year = Number(params.get('year'));
   const period = params.get('period');
   const groupId = (params.get('group') || '').trim();
   if (params.get('start') || params.get('end') || params.get('sta')) {
-    throw Object.assign(new Error('지진/공중음파는 year, period, group만 사용합니다.'), {
+    throw Object.assign(new Error(say(lang, 'fdsnWindow')), {
       status: 400,
       code: 'BAD_QUERY',
     });
   }
   if (!groupId) {
-    throw Object.assign(new Error('group이 필요합니다.'), { status: 400, code: 'BAD_QUERY' });
+    throw Object.assign(new Error(say(lang, 'needGroup')), { status: 400, code: 'BAD_QUERY' });
   }
   let range;
   try {
-    range = periodRange(year, period);
+    range = periodRange(year, period, lang);
   } catch (error) {
     throw Object.assign(error, { status: 400, code: 'BAD_QUERY' });
   }
   const group = findFdsnGroup(groupId, readGroups);
   if (!group) {
-    throw Object.assign(new Error('그룹을 찾지 못했습니다.'), { status: 404, code: 'GROUP_NOT_FOUND' });
+    throw Object.assign(new Error(say(lang, 'groupMissing')), { status: 404, code: 'GROUP_NOT_FOUND' });
   }
-  const entries = await loadFdsnEntries(group.members, range.startMs, range.endMs, fetchText);
+  const entries = await loadFdsnEntries(group.members, range.startMs, range.endMs, fetchText, lang);
   return {
     product: 'fdsn',
     year: range.year,
@@ -421,17 +426,18 @@ async function fdsnGaps(params, fetchText, readGroups) {
 async function handle(req, res, pathname, search, deps = {}) {
   if (req.method === 'OPTIONS') return { status: 204, body: '', contentType: 'text/plain' };
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    return errorResult(405, 'GET만 허용됩니다.', 'METHOD_NOT_ALLOWED');
+    return errorResult(405, say('en', 'method'), 'METHOD_NOT_ALLOWED');
   }
   const fetchJson = deps.fetchJson || fetchGnss;
   const fetchText = deps.fetchText || requestText;
   const readGroups = deps.readGroups || (() => stationGroups.readGroupsSync());
   try {
     const params = parseSearch(search);
+    const lang = readLang(params);
     const product = readProduct(params);
     const format = readFormat(params);
     if (pathname === '/api/groups') {
-      const groups = product === 'gnss' ? await gnssGroups(fetchJson) : fdsnGroups(readGroups);
+      const groups = product === 'gnss' ? await gnssGroups(fetchJson, lang) : fdsnGroups(readGroups);
       if (format === 'csv') return { status: 200, body: groupsCsv(groups), contentType: 'text/csv; charset=utf-8' };
       if (format === 'text') {
         return { status: 200, body: groupsText(groups), contentType: 'text/plain; charset=utf-8' };
@@ -439,17 +445,23 @@ async function handle(req, res, pathname, search, deps = {}) {
       return { status: 200, body: JSON.stringify({ product, groups }), contentType: 'application/json; charset=utf-8' };
     }
     if (pathname === '/api/gaps') {
-      const payload = product === 'gnss' ? await gnssGaps(params, fetchJson) : await fdsnGaps(params, fetchText, readGroups);
-      if (format === 'csv') return { status: 200, body: gapsCsv(payload.gaps || []), contentType: 'text/csv; charset=utf-8' };
+      const payload = product === 'gnss' ? await gnssGaps(params, fetchJson, lang) : await fdsnGaps(params, fetchText, readGroups, lang);
+      if (format === 'csv') return { status: 200, body: gapsCsv(payload.gaps || [], lang), contentType: 'text/csv; charset=utf-8' };
       if (format === 'text') {
-        return { status: 200, body: gapsText(payload.gaps || []), contentType: 'text/plain; charset=utf-8' };
+        return { status: 200, body: gapsText(payload.gaps || [], lang), contentType: 'text/plain; charset=utf-8' };
       }
       return { status: 200, body: JSON.stringify(payload), contentType: 'application/json; charset=utf-8' };
     }
-    return errorResult(404, '요청한 리소스가 없습니다.', 'NOT_FOUND');
+    return errorResult(404, say(lang, 'notFound'), 'NOT_FOUND');
   } catch (error) {
     const status = error.status >= 400 && error.status < 600 ? error.status : 500;
-    return errorResult(status, error.message || '공백을 조회하지 못했습니다.', error.code || 'GAP_QUERY_ERROR');
+    let lang = 'en';
+    try {
+      lang = readLang(parseSearch(search));
+    } catch {
+      lang = 'en';
+    }
+    return errorResult(status, error.message || say(lang, 'gapsFail'), error.code || 'GAP_QUERY_ERROR');
   }
 }
 

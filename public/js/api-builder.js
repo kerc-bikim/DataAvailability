@@ -13,6 +13,7 @@
   if (!kindEl || !productEl || !formatEl || !urlEl) return;
 
   const fields = {
+    product: document.getElementById('apiProductField'),
     window: document.getElementById('apiWindowFields'),
     mode: document.getElementById('apiModeField'),
     year: document.getElementById('apiYearField'),
@@ -26,6 +27,17 @@
     chart: document.getElementById('apiChartFields'),
     channel: document.getElementById('apiChannelFields'),
   };
+  const helpEl = document.getElementById('apiKindHelp');
+  const kindPills = Array.from(document.querySelectorAll('.api-kind-pill'));
+  const kindHelp = {
+    rates: '연도와 기간, 그룹으로 수신율 표를 만듭니다. 그룹은 최대 8개입니다.',
+    chart: '그룹 하나의 관측소 막대 차트입니다.',
+    timeline: '그룹 하나, 또는 관측소 하나의 가용 구간입니다.',
+    channels: '지진/공중음파 채널의 최종 수신율입니다.',
+    gaps: '그룹 하나의 데이터 공백 목록입니다.',
+    groups: '선택한 제품에 등록된 그룹 목록입니다.',
+  };
+  const formatLabel = { json: 'JSON', csv: 'CSV', text: '텍스트', xls: '엑셀', png: 'PNG', svg: 'SVG' };
   const hintEl = document.getElementById('apiGroupsHint');
   const errorEl = document.getElementById('apiError');
   const statusEl = document.getElementById('apiStatus');
@@ -71,10 +83,8 @@
 
   function groupHint() {
     if (!groupsEl || !groupsEl.options.length) return '등록된 그룹이 없습니다.';
-    if (kindEl.value === 'rates') {
-      return '수신율 표는 그룹을 최대 8개까지 고를 수 있습니다. 공백, 차트, 타임라인은 하나입니다.';
-    }
-    return '공백, 차트, 타임라인은 그룹 하나입니다.';
+    if (kindEl.value === 'rates') return '여러 그룹을 고를 수 있습니다. 최대 8개입니다.';
+    return '그룹 하나만 고릅니다.';
   }
 
   function syncFields() {
@@ -82,33 +92,42 @@
     const product = productEl.value;
     const ranged = product === 'gnss' && modeEl && modeEl.value === 'range';
     const needsWindow = kind === 'rates' || kind === 'chart' || kind === 'timeline' || kind === 'gaps';
+    const needsGroup = kind === 'rates' || kind === 'chart' || kind === 'timeline' || kind === 'gaps';
     const singleGroup = kind === 'chart' || kind === 'timeline' || kind === 'gaps';
-    productEl.disabled = kind === 'channels';
     if (kind === 'channels' && productEl.value !== 'fdsn') productEl.value = 'fdsn';
+    productEl.disabled = kind === 'channels';
+    show(fields.product, kind !== 'channels');
     show(fields.window, needsWindow);
     show(fields.mode, needsWindow && product === 'gnss');
     show(fields.year, needsWindow && !ranged);
     show(fields.period, needsWindow && !ranged);
     show(fields.start, needsWindow && ranged);
     show(fields.end, needsWindow && ranged);
-    show(fields.target, kind !== 'channels');
-    show(fields.groups, kind !== 'groups' && kind !== 'channels');
+    show(fields.target, needsGroup);
+    show(fields.groups, needsGroup);
     show(fields.timeline, kind === 'timeline');
     show(fields.month, kind === 'timeline' && document.getElementById('apiScope') && document.getElementById('apiScope').value === 'month');
     show(fields.chart, kind === 'chart');
     show(fields.channel, kind === 'channels');
-    if (groupsEl) groupsEl.multiple = !singleGroup;
+    if (groupsEl) {
+      groupsEl.multiple = !singleGroup;
+      groupsEl.size = singleGroup ? 1 : 5;
+    }
     const allowed = formats[kind] || ['json'];
     const current = formatEl.value;
     formatEl.innerHTML = '';
     allowed.forEach((format) => {
       const option = document.createElement('option');
       option.value = format;
-      option.textContent = format;
+      option.textContent = formatLabel[format] || format;
       formatEl.appendChild(option);
     });
     formatEl.value = allowed.includes(current) ? current : allowed[0];
     if (hintEl && groupsEl && groupsEl.options.length) hintEl.textContent = groupHint();
+    if (helpEl) helpEl.textContent = kindHelp[kind] || '';
+    kindPills.forEach((pill) => {
+      pill.setAttribute('aria-pressed', pill.dataset.kind === kind ? 'true' : 'false');
+    });
   }
 
   function buildUrl() {
@@ -127,8 +146,10 @@
                 ? '/api/groups'
                 : '/api/rates';
     const url = new URL(path, window.location.origin);
+    const langEl = document.getElementById('apiLang');
     url.searchParams.set('product', kind === 'channels' ? 'fdsn' : product);
     url.searchParams.set('format', formatEl.value || 'json');
+    url.searchParams.set('lang', langEl && langEl.value === 'ko' ? 'ko' : 'en');
     const needsWindow = kind === 'rates' || kind === 'chart' || kind === 'timeline' || kind === 'gaps';
     const ranged = product === 'gnss' && modeEl && modeEl.value === 'range';
     if (needsWindow && ranged) {
@@ -295,6 +316,13 @@
   fillYears();
   syncFields();
   buildUrl();
+  kindPills.forEach((pill) => {
+    pill.addEventListener('click', () => {
+      if (kindEl.value === pill.dataset.kind) return;
+      kindEl.value = pill.dataset.kind;
+      kindEl.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
   kindEl.addEventListener('change', () => {
     syncFields();
     if (kindEl.value === 'channels') loadGroups();

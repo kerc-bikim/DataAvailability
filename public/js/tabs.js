@@ -3,7 +3,7 @@
  * 그룹 설정에 미저장 변경이 있으면 다른 탭 이동 전 확인
  */
 (function () {
-  const tabs = Array.from(document.querySelectorAll('.app-tab[data-tab]'));
+  const tabs = Array.from(document.querySelectorAll('[data-tab]'));
   const panels = {
     availability: document.getElementById('panel-availability'),
     quarterly: document.getElementById('panel-quarterly'),
@@ -28,7 +28,8 @@
     tabs.forEach((btn) => {
       const on = btn.dataset.tab === tabId;
       btn.classList.toggle('active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (btn.getAttribute('role') === 'tab') btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      else btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     Object.keys(panels).forEach((id) => {
       const el = panels[id];

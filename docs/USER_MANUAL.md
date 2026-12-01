@@ -346,7 +346,8 @@ timespan이 요청 기간 밖으로 나가면 앱이 그 기간으로 자릅니�
 | `start`, `end` | GNSS만. `year`/`period`와 같이 보내지 않습니다. `end`는 포함하지 않습니다. |
 | `group` | 그룹 id 하나. 지진/공중음파는 이 값이 필요합니다. 쉼표로 여러 id를 붙이면 그 문자열 전체를 하나의 id로 찾습니다. |
 | `sta` | GNSS만. 관측소 코드를 쉼표로 잇습니다. `group`과 같이 보내지 않습니다. |
-| `format` | 생략하거나 `json`. `csv`면 헤더 `관측소명,채널명,공백시작시간,공백끝시간,공백기간(초)`. `text`는 같은 열을 탭으로 구분한 일반 텍스트입니다. `txt`도 `text`와 같습니다. |
+| `format` | 생략하거나 `json`. `csv`와 `text`의 열 이름은 `lang`을 따릅니다. `txt`도 `text`와 같습니다. |
+| `lang` | 생략하거나 `en`이면 영문입니다. `ko`면 한글입니다. 공백 CSV/텍스트 헤더는 영문 `station,channel,gap_start,gap_end,gap_seconds`, 한글 `관측소명,채널명,공백시작시간,공백끝시간,공백기간(초)`입니다. |
 
 JSON의 공백 한 건은 `station`, `channel`, `start`, `end`, `seconds`입니다. `channel`은 관측소 코드 다음이고, 지진/공중음파는 채널 코드입니다. GNSS는 빈 문자열입니다. 시각은 `YYYY-MM-DDTHH:MM:SS`이고 끝에 `Z`를 붙이지 않습니다. `seconds`는 초 단위 정수입니다. 응답에는 `year`, `period`, `group`, `groupName`도 있습니다. 행은 관측소명, 채널명, 시작 시각 순입니다.
 
@@ -362,17 +363,19 @@ http://localhost:3000/api/gaps?product=gnss&start=2026-10-27T00:00:00Z&end=2026-
 
 수신율 표는 `GET /api/rates`입니다. `product`, `year`, `period`는 공백과 같습니다. `group`은 쉼표로 여러 id를 붙일 수 있고, 한 요청은 8개까지입니다. 공백 URL의 `group`은 하나입니다. GNSS만 `start`+`end` 또는 `sta`를 대신 쓸 수 있고, 두 방식을 같이 보내면 400입니다.
 
-`format`을 생략하거나 `json`이면 표입니다. `columns`는 `7월`, `8월`, `9월`, `Q3` 또는 `전체`입니다. `groups[]`는 `id`, `name`, `groupAverage`, `average`, `stations[]`의 `station`과 `cells`입니다. 지진 관측소 키는 화면과 같이 `NET.STA`입니다. 월 칸은 그 관측소 채널 수신율의 평균이고, 그룹 평균은 관측소 기간 수신율의 평균입니다. GNSS 칸은 저장값의 시간 가중 평균입니다. 수신율 0%는 평균에 포함되고, 기록이 없는 시간은 빠집니다. 화면 숫자는 소수점 둘째 자리입니다.
+`lang`은 수신율 API에도 같습니다. 생략하거나 `en`이면 열 이름, 파일 이름, 차트 글자, 오류 문구가 영문입니다. `ko`면 한글입니다. `lang=english`와 `lang=korean`도 받습니다. 그 밖은 400입니다.
 
-`format=csv` 헤더는 `그룹,관측소`와 월 열, 기간 열입니다. 관측소 행 앞에 `평균` 행이 있습니다. `format=text`는 그 표와 같은 열을 탭으로 구분한 `text/plain`입니다. `txt`도 같습니다. `format=xls`는 화면 다운로드와 같은 SpreadsheetML입니다. 지진 파일은 `분기수신율_연도_Q.xls`, GNSS는 `GNSS수신율_연도_Q.xls`입니다.
+`format`을 생략하거나 `json`이면 표입니다. 영문 `columns`는 `Jul`, `Aug`, `Sep`, `Q3` 또는 `All`이고, 한글은 `7월`, `8월`, `9월`, `Q3` 또는 `전체`입니다. `groups[]`는 `id`, `name`, `groupAverage`, `average`, `stations[]`의 `station`과 `cells`입니다. 지진 관측소 키는 화면과 같이 `NET.STA`입니다. 월 칸은 그 관측소 채널 수신율의 평균이고, 그룹 평균은 관측소 기간 수신율의 평균입니다. GNSS 칸은 저장값의 시간 가중 평균입니다. 수신율 0%는 평균에 포함되고, 기록이 없는 시간은 빠집니다. 화면 숫자는 소수점 둘째 자리입니다.
 
-`GET /api/rates/chart`는 같은 기간·그룹에 `format=png` 또는 `format=svg`를 붙입니다. 그룹은 하나여야 합니다. 그림은 세로 막대, 색 `#1d4ed8`, Y축 `수신율 (%)` 0–100, 관측소 이름입니다. PNG의 가로와 세로는 2048을 넘지 않습니다. `legend`, `ymin`, `ymax`, `labels=0|1`을 빼면 차트 창의 기본값입니다. 기본은 데이터 레이블을 표시합니다.
+`format=csv` 영문 헤더는 `Group,Station`과 월 열, 기간 열입니다. 한글은 `그룹,관측소`입니다. 관측소 행 앞에 평균 행이 있습니다. 영문은 `Average`, 한글은 `평균`입니다. `format=text`는 그 표와 같은 열을 탭으로 구분한 `text/plain`입니다. `txt`도 같습니다. `format=xls`는 화면 다운로드와 같은 SpreadsheetML입니다. 영문 지진 파일은 `quarterly-availability_연도_Q.xls`, GNSS는 `gnss-availability_연도_Q.xls`입니다. 한글은 `분기수신율_연도_Q.xls`, `GNSS수신율_연도_Q.xls`입니다.
 
-`GET /api/rates/timeline`은 표의 한 칸입니다. `station`을 주면 그 관측소이고, 빼면 그룹 칸입니다. `scope=month`이면 `month=10`처럼 월을 주고, `scope=period`이면 기간 전체입니다. JSON은 `complete`, `partial`, `gap`이고 각 구간은 `label`, `start`, `end`입니다. `label`은 PNG 막대 옆의 채널 또는 관측소 이름입니다. `station`을 빼도 구간마다 남습니다. 지진의 회색 비운영 구간은 gap에 들어가지 않습니다. GNSS의 저장값 0%는 화면과 같이 gap입니다. `format=text`는 `label`, `kind`, `start`, `end` 열입니다. `format=png`는 그 타임라인 막대이고, 그림의 가로는 2048, 세로는 2048을 넘지 않습니다.
+`GET /api/rates/chart`는 같은 기간·그룹에 `format=png` 또는 `format=svg`를 붙입니다. 그룹은 하나여야 합니다. 그림은 세로 막대, 색 `#1d4ed8`, Y축은 영문 `Availability (%)`, 한글 `수신율 (%)`, 범위 0–100, 관측소 이름입니다. PNG는 같은 그림을 2배로 그려 가로·세로 픽셀이 4096을 넘지 않습니다. `legend`, `ymin`, `ymax`, `labels=0|1`을 빼면 차트 창의 기본값입니다. 기본은 데이터 레이블을 표시합니다.
+
+`GET /api/rates/timeline`은 표의 한 칸입니다. `station`을 주면 그 관측소이고, 빼면 그룹 칸입니다. `scope=month`이면 `month=10`처럼 월을 주고, `scope=period`이면 기간 전체입니다. JSON은 `complete`, `partial`, `gap`이고 각 구간은 `label`, `start`, `end`입니다. `label`은 PNG 막대 옆의 채널 또는 관측소 이름입니다. `station`을 빼도 구간마다 남습니다. 지진의 회색 비운영 구간은 gap에 들어가지 않습니다. GNSS의 저장값 0%는 화면과 같이 gap입니다. `format=text`는 `label`, `kind`, `start`, `end` 열입니다. `format=png`는 그 타임라인 막대를 2배 해상도로 그린 그림이고, 아래 X축에 기간의 시작·끝과 중간 시각을 UTC로 표시합니다. 하루를 넘으면 `YYYY-MM-DD`, 그보다 짧으면 `MM-DD HH:mm`입니다. 픽셀은 가로 4096, 세로 4096을 넘지 않습니다.
 
 `GET /api/rates/channels`는 지진 개별 가용성 조회의 최종 표입니다. `product=fdsn`만 됩니다. `group` 하나 또는 `network`가 필요합니다. `network`만 주면 관측소와 채널을 비운 자리는 `*`이고, `location`을 비우면 `*`입니다. `group`을 주면 그 그룹의 채널만 계산하고, `network`를 `*`로 넓히지 않습니다. `start`, `end`, `station`, `channel`, `location`으로 더 좁힐 수 있습니다. 날짜만 주면 끝 날짜는 화면에 맞게 포함됩니다. JSON 항목은 `channel`, `rate`, `availableHours`이고 `format=csv`와 `format=text`도 같은 열입니다.
 
-지진/공중음파 상단의 **API 작성** 탭(`/?tab=api`)에서 종류와 조건을 고르면 주소가 만들어집니다. **주소 복사**는 그 전체를 복사하고, **결과 보기**는 같은 주소로 요청합니다. JSON과 CSV는 텍스트로, PNG와 SVG는 이미지로 보입니다. XLS는 미리보기 대신 파일로 내려받습니다. 400과 502 본문은 미리보기 위에 표시됩니다. GNSS 화면에는 이 탭이 없고, 이 탭에서 제품을 고릅니다.
+지진/공중음파 상단의 **API 작성** 탭(`/?tab=api`)에서 종류와 조건을 고르면 주소가 만들어집니다. **언어**의 기본은 English이고, 한글을 고르면 주소에 `lang=ko`가 붙습니다. **주소 복사**는 그 전체를 복사하고, **결과 보기**는 같은 주소로 요청합니다. JSON과 CSV는 텍스트로, PNG와 SVG는 이미지로 보입니다. XLS는 미리보기 대신 파일로 내려받습니다. 400과 502 본문은 미리보기 위에 표시됩니다. GNSS 화면에는 이 탭이 없고, 이 탭에서 제품을 고릅니다.
 
 ```text
 http://localhost:3000/api/rates?product=fdsn&year=2026&period=4&group=kg1&format=json

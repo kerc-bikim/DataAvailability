@@ -115,7 +115,7 @@ test('csv quotes commas and keeps the gap header', () => {
   const csv = gapApi.gapsCsv([
     { station: 'KG.AJD', start: '2026-10-27T02:00:00', end: '2026-10-27T03:00:00', seconds: 3600 },
   ]);
-  assert.match(csv, /관측소명,채널명,공백시작시간,공백끝시간,공백기간\(초\)/);
+  assert.match(csv, /station,channel,gap_start,gap_end,gap_seconds/);
   assert.match(csv, /KG\.AJD,,2026-10-27T02:00:00,2026-10-27T03:00:00,3600/);
 });
 
@@ -165,7 +165,7 @@ test('gnss json and csv come from the same upstream body', async () => {
   );
   assert.equal(text.status, 200);
   assert.equal(text.contentType, 'text/plain; charset=utf-8');
-  assert.match(text.body, /관측소명\t채널명\t공백시작시간\t공백끝시간\t공백기간\(초\)/);
+  assert.match(text.body, /station\tchannel\tgap_start\tgap_end\tgap_seconds/);
   assert.match(text.body, /HDBG\t\t2026-01-02T00:00:00\t2026-01-02T01:00:00\t3600/);
 });
 
