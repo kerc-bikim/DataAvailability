@@ -12,6 +12,7 @@ from app.contract import (
     DEFAULT_THRESHOLD,
     MEASUREMENT,
 )
+from app.env import load_env_files
 
 
 def _optional(name: str) -> str | None:
@@ -47,6 +48,7 @@ class Settings:
 
 
 def get_settings() -> Settings:
+    load_env_files()
     url = (os.environ.get("INFLUX_URL") or DEFAULT_INFLUX_URL).strip().rstrip("/")
     database = os.environ.get("INFLUX_DATABASE") or os.environ.get("INFLUX_DB") or DEFAULT_DATABASE
     measurement = _identifier(os.environ.get("INFLUX_MEASUREMENT") or MEASUREMENT, "INFLUX_MEASUREMENT")

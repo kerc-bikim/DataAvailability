@@ -95,10 +95,11 @@ flowchart LR
 npm install
 cp .env.example .env   # Windows: copy .env.example .env
 npm run build:gnss
+python -m pip install -r gnss/server/requirements.txt
 npm start
 ```
 
-GNSS API는 별도 프로세스로 띄웁니다. `gnss/server`에서 `pip install -r requirements.txt` 후 `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` 입니다. Node는 `GNSS_API_URL`(기본 `http://127.0.0.1:8000`)으로 `/api/gnss`를 FastAPI의 `/api`로 넘깁니다.
+`npm start`는 Node 웹(3000)과 GNSS FastAPI(8000)를 함께 띄웁니다. 웹만 쓰려면 `npm run start:web`, GNSS API만 쓰려면 `npm run start:gnss` 입니다. Node는 `GNSS_API_URL`(기본 `http://127.0.0.1:8000`)으로 `/api/gnss`를 FastAPI의 `/api`로 넘깁니다.
 
 브라우저: `http://localhost:3000/?useProxy=1` (지진), `http://localhost:3000/gnss/` (GNSS)
 
@@ -120,6 +121,8 @@ GNSS API는 별도 프로세스로 띄웁니다. `gnss/server`에서 `pip instal
 | `CORS_ORIGIN` | CORS (운영은 구체 출처 권장) |
 | `SECURITY_HEADERS_ENABLED` | CSP 등 보안 헤더 |
 | `GNSS_API_URL` | GNSS FastAPI 주소. `/api/gnss`가 이 주소의 `/api`로 전달됩니다. 내부 구간은 HTTP |
+| `INFLUX_URL`, `INFLUX_DATABASE`, `INFLUX_MEASUREMENT` | GNSS FastAPI가 읽는 InfluxDB 1.x 연결 |
+| `INFLUX_USER`, `INFLUX_PASSWORD` | 둘 다 있으면 Influx 기본 인증 |
 | `SSL_CERT_FILE`, `SSL_KEY_FILE` | 둘 다 있으면 공개 Node 입구가 HTTPS. 로컬 시험 인증서는 `npm run certs:dev` |
 
 서버가 `index.html`을 제공할 때 `window.__APP_CONFIG__`를 `.env` 값으로 주입합니다.

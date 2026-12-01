@@ -18,7 +18,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 ## 환경 변수
 
-기본값이 있어서 인증 없는 InfluxDB에는 환경 변수가 없어도 됩니다. 필요할 때만 덮어씁니다.
+기본값이 있어서 인증 없는 InfluxDB에는 변수가 없어도 됩니다. 저장소 루트 `.env`(그리고 선택적으로 `gnss/server/.env`)에서 읽습니다. 이미 프로세스에 있는 환경 변수가 우선합니다. 예시는 루트 `.env.example`을 참고하세요.
 
 | 변수 | 기본값 | 의미 |
 | --- | --- | --- |
@@ -31,13 +31,6 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 | `INFLUX_PASSWORD` | 없음 | 기본 인증 비밀번호 |
 
 `INFLUX_USER`와 `INFLUX_PASSWORD`가 둘 다 있을 때만 기본 인증을 붙입니다. 하나라도 없으면 인증 헤더를 보내지 않습니다.
-
-PowerShell 예:
-
-```powershell
-$env:INFLUX_URL = "http://210.98.8.98:8086"
-$env:INFLUX_DATABASE = "telegraf"
-```
 
 ## 엔드포인트
 

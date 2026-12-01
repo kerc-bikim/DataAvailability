@@ -5,8 +5,10 @@
   "description": "FDSNWS Data Availability UI with optional Node proxy",
   "main": "server/index.js",
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node server/index.js",
+    "start": "concurrently -k -n web,gnss -c blue,green \"npm run start:web\" \"npm run start:gnss\"",
+    "start:web": "node server/index.js",
+    "start:gnss": "python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --app-dir gnss/server",
+    "dev": "npm start",
     "build:gnss": "npm ci --prefix gnss/web && npm run build --prefix gnss/web",
     "copy:vendor": "node scripts/copy-vendor.js",
     "certs:dev": "node scripts/gen-dev-cert.js",
@@ -20,5 +22,8 @@
     "dotenv": "^18.0.9",
     "opentype.js": "^2.0.0",
     "winston": "^3.19.0"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
   }
 }

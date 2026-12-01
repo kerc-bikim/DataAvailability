@@ -105,7 +105,7 @@ HTTPS 페이지에서 지진 조회는 `?useProxy=1`이 있어야 합니다. 없
 
 ### 3.2 GNSS FastAPI (Influx 읽기)
 
-로컬에서는 `gnss/server` 프로세스가 읽습니다. 둘 다 비어 있지 않을 때만 `INFLUX_USER`와 `INFLUX_PASSWORD`로 기본 인증을 붙입니다.
+저장소 루트 `.env`에 적습니다. GNSS FastAPI가 시작할 때 같은 파일을 읽고, Docker Compose의 `gnss-api`도 `env_file: .env`로 받습니다. `gnss/server/.env`가 있으면 그다음으로 읽습니다. 이미 셸에 있는 값은 `.env`보다 우선합니다. `INFLUX_USER`와 `INFLUX_PASSWORD`는 둘 다 비어 있지 않을 때만 기본 인증을 붙입니다.
 
 | 변수 | 기본 | 의미 |
 |------|------|------|
@@ -117,20 +117,13 @@ HTTPS 페이지에서 지진 조회는 `?useProxy=1`이 있어야 합니다. 없
 | `INFLUX_USER` | 없음 | 기본 인증 사용자 |
 | `INFLUX_PASSWORD` | 없음 | 기본 인증 비밀번호 |
 
-Docker Compose는 프로젝트 `.env`에 이 이름이 있으면 `gnss-api`에 넘기고, 없으면 위 기본값을 씁니다.
-
-PowerShell에서 로컬 API만 바꿀 때:
-
-```powershell
-$env:INFLUX_URL = "http://210.98.8.98:8086"
-$env:INFLUX_DATABASE = "telegraf"
-```
+예시는 `.env.example`을 참고하세요.
 
 ---
 
 ## 4. 로컬에서 띄우기
 
-저장소 루트는 `D:\dev\Data_Availability` 입니다. 터미널이 두 개 필요합니다.
+저장소 루트는 `D:\dev\Data_Availability` 입니다.
 
 ### 4.1 한 번만
 
@@ -146,28 +139,27 @@ npm run build:gnss
 
 화면 소스만 고친 뒤에는 `gnss/web`에서 `npm run build`를 다시 실행합니다.
 
-### 4.2 GNSS API
+### 4.2 GNSS API 의존성
 
 ```powershell
-cd D:\dev\Data_Availability\gnss\server
-python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+cd D:\dev\Data_Availability
+python -m pip install -r gnss/server/requirements.txt
 ```
 
-스키마는 `http://127.0.0.1:8000/docs` 입니다. 이 프로세스가 없으면 지진 화면은 열리고, GNSS 조회만 실패합니다.
+스키마는 `http://127.0.0.1:8000/docs` 입니다. GNSS API만 따로 띄울 때는 `npm run start:gnss` 입니다.
 
-### 4.3 웹
+### 4.3 웹과 GNSS API
 
-다른 터미널에서 저장소 루트:
+저장소 루트에서 한 번에 띄웁니다.
 
 ```powershell
 cd D:\dev\Data_Availability
 npm start
 ```
 
-기본 주소는 `http://localhost:3000` 입니다. 로그는 `logs/` 입니다.
+`npm start`는 Node 웹(`3000`)과 GNSS FastAPI(`8000`)를 함께 실행합니다. 웹만 필요하면 `npm run start:web` 입니다. 기본 주소는 `http://localhost:3000` 입니다. 로그는 `logs/` 입니다.
 
-중지할 때는 각 터미널에서 Ctrl+C 합니다.
+중지할 때는 그 터미널에서 Ctrl+C 합니다.
 
 ---
 
