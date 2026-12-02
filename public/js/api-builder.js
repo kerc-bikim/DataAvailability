@@ -313,7 +313,7 @@
     }
   }
 
-  productEl.value = 'fdsn';
+  productEl.value = window.APP_PRODUCT === 'gnss' ? 'gnss' : 'fdsn';
   fillYears();
   syncFields();
   buildUrl();

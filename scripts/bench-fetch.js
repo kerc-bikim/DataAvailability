@@ -8,7 +8,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const FdsnBatch = require('../public/js/fdsn-batch');
 
-const BASE = process.env.FDSNWS_TARGET || 'http://172.31.100.205:8080';
+const BASE = process.env.FDSNWS_TARGET || 'http://fdsn.example:8080';
 const MERGE = 'quality,samplerate,overlap';
 const OLD_CONCURRENCY = 6;
 

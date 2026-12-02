@@ -12,7 +12,7 @@ const FDSNWS = {
     if (typeof window !== 'undefined' && /[?&]useProxy=1/.test(window.location.search) && window.location.origin) {
       return window.location.origin + '/api';
     }
-    const base = this._appConfig().fdsnwsDirectBase || 'http://172.31.100.205:8080';
+    const base = this._appConfig().fdsnwsDirectBase || 'http://fdsn.example:8080';
     return String(base).replace(/\/$/, '');
   },
 

@@ -52,6 +52,13 @@
    * @type {Map<string, { station: string, channels: Array }>}
    */
   const stationCache = new Map();
+  /** GNSS 조회 행. station → parseRows 결과 */
+  let gnssRows = new Map();
+  let gnssRangeChart = null;
+
+  function isGnssProduct() {
+    return window.APP_PRODUCT === 'gnss';
+  }
   /** @type {null | { destroy: Function, render: Function, dataURI: Function }} */
   let stationRateChart = null;
   /** @type {null | { groupId: string, groupName: string, periodLabel: string, categories: string[], values: Array<number|null> }} */
@@ -76,6 +83,19 @@
   }
 
   function fillYears() {
+    if (isGnssProduct() && AvailTime.yearOptions && AvailTime.currentQuarter) {
+      const current = AvailTime.currentQuarter();
+      yearEl.innerHTML = '';
+      AvailTime.yearOptions().forEach((yy) => {
+        const opt = document.createElement('option');
+        opt.value = String(yy);
+        opt.textContent = String(yy);
+        yearEl.appendChild(opt);
+      });
+      yearEl.value = String(current.year);
+      quarterEl.value = String(current.quarter);
+      return;
+    }
     const now = new Date();
     const y = now.getUTCFullYear();
     yearEl.innerHTML = '';
@@ -339,6 +359,29 @@
   }
 
   function downloadGaps() {
+    if (isGnssProduct()) {
+      if (!lastExport || gnssRows.size === 0) {
+        showError(new AppError('먼저 수신율을 조회하세요.', { status: 400, code: 'VALIDATION' }));
+        return;
+      }
+      showError(null);
+      const shown = [];
+      const seen = new Set();
+      (lastExport.groups || []).forEach((group) => {
+        (group.rows || []).forEach((row) => {
+          if (seen.has(row.station)) return;
+          const full = gnssRows.get(row.station);
+          if (!full) return;
+          seen.add(row.station);
+          shown.push(full);
+        });
+      });
+      GnssExcel.downloadGapWorkbook(
+        `GNSS공백_${lastExport.year}_${periodCodeLabel(lastExport.quarter)}.xls`,
+        GnssExcel.gapRows(shown)
+      );
+      return;
+    }
     if (!lastExport || !lastWindow || stationCache.size === 0) {
       showError(new AppError('먼저 수신율을 조회하세요.', { status: 400, code: 'VALIDATION' }));
       return;
@@ -611,7 +654,7 @@
     const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const fname = `분기수신율_${lastExport.year}_${periodCodeLabel(lastExport.quarter)}.xls`;
+    const fname = `${isGnssProduct() ? 'GNSS수신율' : '분기수신율'}_${lastExport.year}_${periodCodeLabel(lastExport.quarter)}.xls`;
     a.href = url;
     a.download = fname;
     document.body.appendChild(a);
@@ -745,7 +788,7 @@
     let body;
     if (stationRows.length === 0) {
       body =
-        `<tbody><tr><td colspan="${colCount}" class="no-data">그룹에 등록된 채널이 없습니다. 그룹 설정 탭에서 추가하세요.</td></tr></tbody>`;
+        `<tbody><tr><td colspan="${colCount}" class="no-data">그룹에 등록된 ${isGnssProduct() ? '관측소가' : '채널이'} 없습니다. 그룹 설정 탭에서 추가하세요.</td></tr></tbody>`;
     } else {
       const monthAvgCells = monthLabels
         .map((_, monthIdx) =>
@@ -866,10 +909,21 @@
     });
   }
 
+  function destroyGnssRangeChart() {
+    if (!gnssRangeChart) return;
+    try {
+      gnssRangeChart.destroy();
+    } catch (_) {
+      /* ignore */
+    }
+    gnssRangeChart = null;
+  }
+
   function closeRateModal() {
     if (!modalEl) return;
     modalEl.setAttribute('hidden', '');
     AvailabilityChart.destroy('quarterly-modal');
+    destroyGnssRangeChart();
     if (modalChartEl) modalChartEl.innerHTML = '';
   }
 
@@ -1145,8 +1199,112 @@
     return out;
   }
 
+  function boundsForScope(scope, monthIndex) {
+    if (scope === 'quarter' || scope === 'period') {
+      return {
+        startMs: lastWindow.rangeStartMs,
+        endMs: lastWindow.rangeEndMs,
+        periodLabel: periodDisplayLabel(lastWindow.year, lastWindow.quarter),
+      };
+    }
+    const mr = lastWindow.monthRanges[monthIndex];
+    if (!mr) return null;
+    return {
+      startMs: mr.startMs,
+      endMs: mr.endMs,
+      periodLabel: `${lastWindow.year}-${pad2(mr.month)}`,
+    };
+  }
+
+  function gnssTooltipHtml(name, point) {
+    const value = point.value == null ? '' : `<div>저장값 ${DomEscape.escapeHtml(GnssFormat.formatValue(point.value))}</div>`;
+    return (
+      `<div class="apexcharts-tooltip-rangebar">` +
+      `<div><strong>${DomEscape.escapeHtml(name)} · ${DomEscape.escapeHtml(point.x)}</strong></div>` +
+      `<div>시작: ${DomEscape.escapeHtml(GnssFormat.formatDateDoy(point.y[0], true))}</div>` +
+      `<div>종료: ${DomEscape.escapeHtml(GnssFormat.formatDateDoy(point.y[1], true))}</div>` +
+      value +
+      `</div>`
+    );
+  }
+
+  function openGnssRangeChart(title, rows, startMs, endMs) {
+    closeStationRateModal();
+    if (!modalEl || !modalChartEl) return;
+    if (modalTitleEl) modalTitleEl.textContent = title;
+    modalEl.removeAttribute('hidden');
+    AvailabilityChart.destroy('quarterly-modal');
+    destroyGnssRangeChart();
+    modalChartEl.innerHTML = '';
+    const host = document.createElement('div');
+    host.className = 'availability-range';
+    modalChartEl.appendChild(host);
+    if (typeof ApexCharts !== 'function' || typeof GnssRange === 'undefined') {
+      host.textContent = '차트를 표시할 수 없습니다.';
+      return;
+    }
+    const series = JSON.parse(JSON.stringify(GnssRange.buildRangeSeries(rows, startMs, endMs)));
+    gnssRangeChart = new ApexCharts(host, {
+      series,
+      colors: ['#22c55e', '#ef4444'],
+      chart: {
+        type: 'rangeBar',
+        height: Math.max(300, Math.max(rows.length, 1) * 28),
+        toolbar: { show: true },
+        zoom: { enabled: true },
+        animations: { enabled: false },
+        fontFamily: 'Segoe UI, sans-serif',
+      },
+      plotOptions: { bar: { horizontal: true, rangeBarGroupRows: true, barHeight: '70%' } },
+      stroke: { width: 0 },
+      dataLabels: { enabled: false },
+      xaxis: {
+        type: 'datetime',
+        min: startMs,
+        max: endMs,
+        labels: { datetimeUTC: true, format: 'yyyy-MM-dd HH:mm', hideOverlappingLabels: true },
+      },
+      yaxis: { labels: { maxWidth: 140 } },
+      legend: { show: true, position: 'top' },
+      grid: { borderColor: '#e2e8f0', padding: { left: 16, right: 0 } },
+      tooltip: {
+        custom: ({ seriesIndex, dataPointIndex, w }) => {
+          const item = w.config.series && w.config.series[seriesIndex];
+          const point = item && Array.isArray(item.data) ? item.data[dataPointIndex] : null;
+          const name = item && item.name ? String(item.name) : '';
+          if (!point || !Array.isArray(point.y)) return '';
+          return gnssTooltipHtml(name, point);
+        },
+      },
+    });
+    gnssRangeChart.render().catch((error) => console.error(error));
+  }
+
   /** 월·분기 평균 클릭: 그룹 전체 채널을 가용성 타임라인으로 연다. */
   function openGroupAvailability(groupId, scope, monthIndex) {
+    if (isGnssProduct()) {
+      if (!lastWindow || !lastExport) {
+        showError(new AppError('먼저 수신율을 조회하세요.', { status: 400, code: 'VALIDATION' }));
+        return;
+      }
+      const group = (lastExport.groups || []).find((g) => g.id === groupId);
+      if (!group) {
+        showError(new AppError('그룹 데이터를 찾을 수 없습니다.', { status: 404, code: 'NO_GROUP' }));
+        return;
+      }
+      const bounds = boundsForScope(scope, monthIndex);
+      if (!bounds) {
+        showError(new AppError('월 정보가 올바르지 않습니다.', { status: 400, code: 'VALIDATION' }));
+        return;
+      }
+      const rows = (group.rows || []).map((row) => gnssRows.get(row.station)).filter(Boolean);
+      if (!rows.length) {
+        showError(new AppError('해당 그룹 차트 데이터가 없습니다. 다시 조회하세요.', { status: 404, code: 'NO_CACHE' }));
+        return;
+      }
+      openGnssRangeChart(`${group.name} · ${bounds.periodLabel} 가용성`, rows, bounds.startMs, bounds.endMs);
+      return;
+    }
     if (!lastWindow || !lastExport) {
       showError(new AppError('먼저 수신율을 조회하세요.', { status: 400, code: 'VALIDATION' }));
       return;
@@ -1218,6 +1376,21 @@
     const groupId = btn.getAttribute('data-group') || '';
     const station = btn.getAttribute('data-station') || '';
     const scope = btn.getAttribute('data-scope') || 'month';
+    if (isGnssProduct()) {
+      const row = gnssRows.get(station);
+      if (!row) {
+        showError(new AppError('해당 관측소 차트 데이터가 없습니다. 다시 조회하세요.', { status: 404, code: 'NO_CACHE' }));
+        return;
+      }
+      const monthIdx = Number(btn.getAttribute('data-month-index'));
+      const bounds = boundsForScope(scope, monthIdx);
+      if (!bounds) {
+        showError(new AppError('월 정보가 올바르지 않습니다.', { status: 400, code: 'VALIDATION' }));
+        return;
+      }
+      openGnssRangeChart(`${station} · ${bounds.periodLabel} 가용성`, [row], bounds.startMs, bounds.endMs);
+      return;
+    }
     const cached = stationCache.get(cacheKey(groupId, station));
     if (!cached || !cached.channels.length) {
       showError(new AppError('해당 관측소 차트 데이터가 없습니다. 다시 조회하세요.', { status: 404, code: 'NO_CACHE' }));
@@ -1257,6 +1430,87 @@
     openRateModal(`${station} · ${periodLabel} 가용성`, queryResults, startYmd, endYmd);
   }
 
+  async function queryGnssGroups(win, groups) {
+    const stationOrder = [];
+    const seen = new Set();
+    groups.forEach((group) => {
+      (group.stations || []).forEach((code) => {
+        const station = String(code || '').trim();
+        if (!station || seen.has(station)) return;
+        seen.add(station);
+        stationOrder.push(station);
+      });
+    });
+    if (!stationOrder.length) {
+      throw new AppError('선택한 그룹에 관측소가 없습니다. 그룹 설정에서 먼저 등록하세요.', {
+        status: 400,
+        code: 'VALIDATION',
+      });
+    }
+    const startIso = new Date(win.rangeStartMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const endIso = new Date(win.rangeEndMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    setLoading(true, `GNSS 수신율 조회 중… (관측소 ${stationOrder.length})`);
+    const url = GnssApi.availabilityUrl('query', {
+      sta: stationOrder.join(','),
+      start: startIso,
+      end: endIso,
+      threshold: 99,
+      orderby: 'station',
+    });
+    let res;
+    try {
+      res = await fetch(url);
+    } catch (e) {
+      throw new AppError('서버에 연결하지 못했습니다.', { status: 0, code: 'NETWORK_ERROR' });
+    }
+    const text = await res.text();
+    if (!res.ok) {
+      const parsed = AppError.fromJsonBody(text, res.status);
+      throw new AppError(parsed.message || 'GNSS 수신율을 조회하지 못했습니다.', {
+        status: res.status,
+        code: parsed.code || 'GNSS_QUERY',
+      });
+    }
+    let body;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      throw new AppError('GNSS 응답 JSON이 올바르지 않습니다.', { status: res.status, code: 'INVALID_JSON' });
+    }
+    const rows = GnssApi.parseRows(body);
+    gnssRows = new Map(rows.map((row) => [row.station, row]));
+    const exportGroups = groups.map((group) => {
+      const groupRows = (group.stations || []).map((code) => gnssRows.get(String(code).trim())).filter(Boolean);
+      const table = GnssRate.buildRateTable(groupRows, startIso, endIso);
+      const monthCount = Math.max(0, table.columns.length - 1);
+      const stationRows = table.stations.map((st) => ({
+        station: st.station,
+        monthRates: st.cells.slice(0, monthCount),
+        quarterRate: st.cells[monthCount] == null ? null : st.cells[monthCount],
+      }));
+      return {
+        id: group.id,
+        name: group.name,
+        groupAvg: table.groupAverage,
+        rows: stationRows,
+      };
+    });
+    lastExport = {
+      year: win.year,
+      quarter: win.quarter,
+      months: win.months.slice(),
+      groups: exportGroups,
+    };
+    setExportEnabled(exportGroups.some((g) => (g.rows || []).length > 0));
+    resultsEl.innerHTML = renderGroupsTabbed(
+      exportGroups,
+      win.months,
+      periodCodeLabel(win.quarter),
+      periodAvgCaption(win.quarter)
+    );
+    showQuarterlyResults(true);
+  }
+
   async function runQuery() {
     if (inFlight) return;
     showError(null);
@@ -1276,6 +1530,7 @@
     resultsEl.innerHTML = '';
     showQuarterlyResults(false);
     stationCache.clear();
+    gnssRows = new Map();
     lastWindow = win;
     lastExport = null;
     setExportEnabled(false);
@@ -1286,6 +1541,10 @@
       const groups = getSelectedGroups(Array.isArray(doc.groups) ? doc.groups : []);
       if (groups.length === 0) {
         throw new AppError('조회할 그룹을 하나 이상 선택하세요.', { status: 400, code: 'VALIDATION' });
+      }
+      if (isGnssProduct()) {
+        await queryGnssGroups(win, groups);
+        return;
       }
       const startIso = new Date(win.rangeStartMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
       const endIso = new Date(win.rangeEndMs).toISOString().replace(/\.\d{3}Z$/, 'Z');

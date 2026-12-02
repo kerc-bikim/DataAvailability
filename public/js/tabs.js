@@ -43,13 +43,25 @@
     });
     currentTab = tabId;
     const shell = document.querySelector('.app-shell-top');
-    if (shell) shell.classList.toggle('is-api', tabId === 'api');
+    const gnssProduct = window.APP_PRODUCT === 'gnss';
+    if (shell) {
+      shell.classList.toggle('is-api', tabId === 'api');
+      shell.classList.toggle('mode-gnss', gnssProduct);
+      shell.classList.toggle('mode-fdsn', !gnssProduct);
+    }
     const fdsnLink = document.querySelector('.product-link-fdsn');
+    const gnssLink = document.querySelector('.product-link-gnss');
     if (fdsnLink) {
-      const onProduct = tabId !== 'api';
+      const onProduct = !gnssProduct && tabId !== 'api';
       fdsnLink.classList.toggle('active', onProduct);
       if (onProduct) fdsnLink.setAttribute('aria-current', 'page');
       else fdsnLink.removeAttribute('aria-current');
+    }
+    if (gnssLink) {
+      const onProduct = gnssProduct && tabId !== 'api';
+      gnssLink.classList.toggle('active', onProduct);
+      if (onProduct) gnssLink.setAttribute('aria-current', 'page');
+      else gnssLink.removeAttribute('aria-current');
     }
     const tablist = document.querySelector('.app-tabs');
     if (tablist) tablist.setAttribute('aria-hidden', tabId === 'api' ? 'true' : 'false');
@@ -74,6 +86,11 @@
     });
   });
 
+  if (window.APP_PRODUCT === 'gnss') {
+    const availabilityTab = document.querySelector('[data-tab="availability"]');
+    if (availabilityTab) availabilityTab.hidden = true;
+  }
+
   let initial = DEFAULT_TAB;
   try {
     const q = new URL(window.location.href).searchParams.get('tab');
@@ -81,6 +98,7 @@
   } catch (_) {
     /* ignore */
   }
+  if (window.APP_PRODUCT === 'gnss' && initial === 'availability') initial = DEFAULT_TAB;
   activate(initial, { force: true });
 
   const fdsnLink = document.querySelector('.product-link-fdsn');
@@ -88,6 +106,15 @@
     fdsnLink.addEventListener('click', (ev) => {
       const path = window.location.pathname || '/';
       if (path !== '/' && path !== '/index.html') return;
+      ev.preventDefault();
+      activate(DEFAULT_TAB);
+    });
+  }
+  const gnssLink = document.querySelector('.product-link-gnss');
+  if (gnssLink) {
+    gnssLink.addEventListener('click', (ev) => {
+      const path = window.location.pathname || '/';
+      if (path !== '/gnss' && path !== '/gnss/') return;
       ev.preventDefault();
       activate(DEFAULT_TAB);
     });

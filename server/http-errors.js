@@ -1,6 +1,6 @@
 /**
  * 표준 JSON 에러 응답: { status, message, code }
- * (이 프로젝트는 DB를 사용하지 않아 SQL Injection 면은 해당 없음.)
+ * 로컬 설정 DB는 바인딩된 SQL만 사용합니다.
  */
 
 function sendJsonError(res, status, message, code = 'ERROR') {

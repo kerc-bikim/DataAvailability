@@ -5,6 +5,7 @@
 const config = require('./config');
 const gapApi = require('./gap-api');
 const chartImage = require('./chart-image');
+const { parseTime } = require('./timeutil');
 const { readLang, say, columnText, localizeTitle } = require('./api-text');
 const FdsnBatch = require('../public/js/fdsn-batch.js');
 require('../public/js/core/time.js');
@@ -287,7 +288,7 @@ async function fetchGnssOne(params, fetchJson, groupId) {
   }
   if (groupId) query.set('group', groupId);
   else if ((params.get('sta') || '').trim()) query.set('sta', params.get('sta'));
-  const response = await fetchJson(`${config.gnssApiUrl}/api/availability/rates?${query}`);
+  const response = await fetchJson(`http://127.0.0.1/api/availability/rates?${query}`);
   if (!response || response.status < 200 || response.status >= 300 || !response.body) {
     const detail =
       response && response.body && response.body.detail
@@ -846,7 +847,7 @@ async function handle(req, res, pathname, search, deps = {}) {
   const used = {
     fetchText: deps.fetchText || requestText,
     fetchJson: deps.fetchJson || gapApiFetchJson,
-    readGroups: deps.readGroups || (() => require('./station-groups').readGroupsSync()),
+    readGroups: deps.readGroups || (() => require('./groups').readGroupsSync()),
   };
   try {
     const params = parseSearch(search);
@@ -1015,16 +1016,87 @@ function requestText(url, options = {}) {
 }
 
 async function gapApiFetchJson(url) {
-  const response = await requestText(url);
-  let body = null;
-  if (response.text) {
-    try {
-      body = JSON.parse(response.text);
-    } catch {
-      body = null;
+  const target = new URL(url, 'http://127.0.0.1');
+  const result = await require('./api').dispatch({
+    method: 'GET',
+    path: target.pathname,
+    search: target.search || '',
+  });
+  return { status: result.status, body: result.json };
+}
+
+function columnSpecs(start, end) {
+  const specs = [];
+  let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
+  while (cursor < end) {
+    const next = cursor.getUTCMonth() === 11
+      ? new Date(Date.UTC(cursor.getUTCFullYear() + 1, 0, 1))
+      : new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
+    const colStart = cursor > start ? cursor : start;
+    const colEnd = next < end ? next : end;
+    if (colEnd > colStart) specs.push({ label: `${cursor.getUTCMonth() + 1}월`, start: colStart, end: colEnd });
+    cursor = next;
+  }
+  const period = periodLabel(start, end);
+  specs.push({ label: period.label, start, end });
+  return { specs, title: period.title };
+}
+
+function periodLabel(start, end) {
+  const yearStart = new Date(Date.UTC(start.getUTCFullYear(), 0, 1));
+  const yearEnd = new Date(Date.UTC(start.getUTCFullYear() + 1, 0, 1));
+  if (start.getTime() === yearStart.getTime() && end.getTime() === yearEnd.getTime()) {
+    return { label: '전체', title: '그룹 평균 연간 수신율' };
+  }
+  for (let quarter = 1; quarter <= 4; quarter += 1) {
+    const month = (quarter - 1) * 3;
+    const quarterStart = new Date(Date.UTC(start.getUTCFullYear(), month, 1));
+    const quarterEnd = month === 9
+      ? new Date(Date.UTC(start.getUTCFullYear() + 1, 0, 1))
+      : new Date(Date.UTC(start.getUTCFullYear(), month + 3, 1));
+    if (start.getTime() === quarterStart.getTime() && end.getTime() === quarterEnd.getTime()) {
+      return { label: `Q${quarter}`, title: '그룹 평균 분기 수신율' };
     }
   }
-  return { status: response.status, body };
+  return { label: '구간', title: '그룹 평균 수신율' };
+}
+
+function storedMean(spans, start, end) {
+  if (!(end > start)) return null;
+  const startS = start.getTime() / 1000;
+  const endS = end.getTime() / 1000;
+  let total = 0;
+  for (const span of spans) {
+    if (span.value == null) continue;
+    const spanStart = parseTime(span.start).getTime() / 1000;
+    const spanEnd = parseTime(span.end).getTime() / 1000;
+    const overlap = Math.max(0, Math.min(spanEnd, endS) - Math.max(spanStart, startS));
+    if (overlap <= 0) continue;
+    total += span.value * overlap;
+  }
+  return total / (endS - startS);
+}
+
+function meanOf(values) {
+  const present = values.filter((value) => value != null);
+  if (!present.length) return null;
+  return present.reduce((sum, value) => sum + value, 0) / present.length;
+}
+
+function buildRateTable(rows, start, end) {
+  const { specs, title } = columnSpecs(start, end);
+  const ordered = rows.slice().sort((a, b) => (a.station < b.station ? -1 : a.station > b.station ? 1 : 0));
+  const cells = ordered.map((row) => specs.map((spec) => storedMean(row.timespans, spec.start, spec.end)));
+  const average = specs.map((_, index) => meanOf(cells.map((row) => row[index])));
+  return {
+    columns: specs.map((spec) => spec.label),
+    columnRanges: specs.map((spec) => ({ label: spec.label, start: spec.start, end: spec.end })),
+    periodTitle: title,
+    stations: ordered,
+    cells,
+    average,
+    groupAverage: average.length ? average[average.length - 1] : null,
+  };
 }
 
 module.exports = {
@@ -1033,6 +1105,10 @@ module.exports = {
   ratesCsv,
   fdsnColumns,
   requestText,
+  columnSpecs,
+  periodLabel,
+  storedMean,
+  buildRateTable,
   MAX_GROUP_FANOUT,
   MAX_UPSTREAM_BYTES,
 };

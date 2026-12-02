@@ -1,7 +1,5 @@
 node_modules
 **/__pycache__
-gnss/web/dist
-public/gnss
 npm-debug.log
 .git
 .gitignore

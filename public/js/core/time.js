@@ -1,6 +1,7 @@
 /**
- * UTC 날짜 구간·timespan 병합 유틸
- * SeisComP availability JSON은 요청 창으로 truncate하지 않으므로 클라이언트에서 clip/merge 한다.
+ * 시간 유틸. 브라우저 전역 AvailTime, Node에서는 module.exports.
+ * 날짜 구간·구간 병합·채널 표시는 지진 화면, DOY·분기는 GNSS 화면이 씁니다.
+ * datetime-local 값은 UTC로 읽습니다.
  */
 (function (global) {
   function parseIsoMs(value) {
@@ -190,6 +191,145 @@
     return [network, station, locationLabel(location), channel].filter(Boolean).join(' ');
   }
 
+  const DAY_MS = 86400000;
+
+  function dayOfYear(ms) {
+    const date = new Date(ms);
+    const start = Date.UTC(date.getUTCFullYear(), 0, 1);
+    const current = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    return Math.floor((current - start) / DAY_MS) + 1;
+  }
+
+  function doyLabel(startIso, endIso) {
+    const startMs = Date.parse(startIso);
+    const endMs = Date.parse(endIso);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) return '';
+    const last = Math.max(startMs, endMs - 1);
+    const startDoy = dayOfYear(startMs);
+    const endDoy = dayOfYear(last);
+    const startYear = new Date(startMs).getUTCFullYear();
+    const endYear = new Date(last).getUTCFullYear();
+    if (startYear === endYear && startDoy === endDoy) return `DOY ${startDoy}`;
+    if (startYear === endYear) return `DOY ${startDoy}–${endDoy}`;
+    return `${startYear} DOY ${startDoy} – ${endYear} DOY ${endDoy}`;
+  }
+
+  function instantDoy(iso) {
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return '';
+    return `DOY ${dayOfYear(ms)}`;
+  }
+
+  function toUtcInput(ms) {
+    const date = new Date(ms);
+    const pad = (value) => String(value).padStart(2, '0');
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+  }
+
+  function fromUtcInput(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+    if (!match) return null;
+    const iso = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:00Z`;
+    if (Number.isNaN(Date.parse(iso))) return null;
+    return iso;
+  }
+
+  function rangeEndingNow(hours, now = Date.now()) {
+    return {
+      start: toUtcInput(now - hours * 3600000),
+      end: toUtcInput(now),
+    };
+  }
+
+  function yearFromStart(start) {
+    const match = /^(\d{4})-/.exec(start);
+    if (!match) return 2026;
+    const year = Number(match[1]);
+    return Number.isInteger(year) ? year : 2026;
+  }
+
+  function quarterContaining(start) {
+    const match = /^\d{4}-(\d{2})-/.exec(start);
+    if (!match) return null;
+    const month = Number(match[1]);
+    if (month < 1 || month > 12) return null;
+    return Math.floor((month - 1) / 3) + 1;
+  }
+
+  function currentQuarter(now = Date.now()) {
+    const date = new Date(now);
+    return {
+      year: date.getUTCFullYear(),
+      quarter: Math.floor(date.getUTCMonth() / 3) + 1,
+    };
+  }
+
+  function yearOptions(now = Date.now()) {
+    const year = new Date(now).getUTCFullYear();
+    const years = [];
+    for (let value = year - 7; value <= year + 2; value += 1) years.push(value);
+    return years;
+  }
+
+  function quarterRange(year, quarter) {
+    const startMonth = (quarter - 1) * 3;
+    return {
+      start: toUtcInput(Date.UTC(year, startMonth, 1)),
+      end: toUtcInput(Date.UTC(year, startMonth + 3, 1)),
+    };
+  }
+
+  function yearRange(year) {
+    return {
+      start: toUtcInput(Date.UTC(year, 0, 1)),
+      end: toUtcInput(Date.UTC(year + 1, 0, 1)),
+    };
+  }
+
+  function periodRange(year, period) {
+    if (period === 'all') return yearRange(year);
+    return quarterRange(year, period);
+  }
+
+  function rangeQuarter(start, end) {
+    const quarter = quarterContaining(start);
+    if (quarter == null) return null;
+    const year = yearFromStart(start);
+    const range = quarterRange(year, quarter);
+    if (range.start !== start || range.end !== end) return null;
+    return { year, quarter };
+  }
+
+  function rangePeriod(start, end) {
+    const quarter = rangeQuarter(start, end);
+    if (quarter) return { year: quarter.year, period: quarter.quarter };
+    const year = yearFromStart(start);
+    const range = yearRange(year);
+    if (range.start === start && range.end === end) return { year, period: 'all' };
+    return null;
+  }
+
+  function coverage(row) {
+    if (!row || !Array.isArray(row.timespans) || row.timespans.length === 0) return { first: null, last: null };
+    let first = row.timespans[0] ? row.timespans[0].start : null;
+    let last = row.timespans[0] ? row.timespans[0].end : null;
+    let firstMs = first == null ? Number.POSITIVE_INFINITY : Date.parse(first);
+    let lastMs = last == null ? Number.NEGATIVE_INFINITY : Date.parse(last);
+    for (const span of row.timespans) {
+      const startMs = Date.parse(span.start);
+      const endMs = Date.parse(span.end);
+      if (startMs < firstMs) {
+        firstMs = startMs;
+        first = span.start;
+      }
+      if (endMs > lastMs) {
+        lastMs = endMs;
+        last = span.end;
+      }
+    }
+    return { first, last };
+  }
+
   global.AvailTime = {
     parseIsoMs,
     startOfUtcDayMs,
@@ -208,5 +348,25 @@
     normalizeLocation,
     locationLabel,
     nslcLabel,
+    dayOfYear,
+    doyLabel,
+    instantDoy,
+    toUtcInput,
+    fromUtcInput,
+    rangeEndingNow,
+    yearFromStart,
+    quarterContaining,
+    currentQuarter,
+    yearOptions,
+    quarterRange,
+    yearRange,
+    periodRange,
+    rangeQuarter,
+    rangePeriod,
+    coverage,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
+
+if (typeof module === 'object' && module.exports) {
+  module.exports = (typeof window !== 'undefined' ? window : globalThis).AvailTime;
+}

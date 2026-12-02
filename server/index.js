@@ -14,7 +14,7 @@ server.listen(config.port, config.host, () => {
     tls: scheme === 'https',
     env: config.nodeEnv,
     fdsnwsTarget: config.fdsnwsTarget,
-    gnssApiUrl: config.gnssApiUrl,
+    appDbPath: config.appDbPath,
   });
 });
 

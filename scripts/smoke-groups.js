@@ -1,5 +1,5 @@
 const { createServer } = require('../server/http-server');
-const stationGroups = require('../server/station-groups');
+const stationGroups = require('../server/groups');
 
 const srv = createServer();
 srv.listen(0, '127.0.0.1', async () => {

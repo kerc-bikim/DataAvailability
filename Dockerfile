@@ -1,12 +1,5 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-alpine AS gnss-web
-WORKDIR /repo/gnss/web
-COPY gnss/web/package.json gnss/web/package-lock.json ./
-RUN npm ci
-COPY gnss/web ./
-RUN npm run build
-
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -34,6 +27,9 @@ RUN apk add --no-cache su-exec \
     'if [ ! -f /home/sc/DA/data/station-groups.json ] && [ -f /home/sc/DA/seed/station-groups.json ]; then' \
     '  cp /home/sc/DA/seed/station-groups.json /home/sc/DA/data/station-groups.json' \
     'fi' \
+    'if [ ! -f /home/sc/DA/data/gnss-station-groups.json ] && [ -f /home/sc/DA/seed/gnss-station-groups.json ]; then' \
+    '  cp /home/sc/DA/seed/gnss-station-groups.json /home/sc/DA/data/gnss-station-groups.json' \
+    'fi' \
     'chown -R sc:sc /home/sc/DA/data /home/sc/DA/logs' \
     'exec su-exec sc node server/index.js' \
     > /usr/local/bin/docker-entrypoint.sh \
@@ -44,7 +40,6 @@ COPY --chown=sc:sc package.json ./
 COPY --chown=sc:sc server ./server
 COPY --chown=sc:sc public ./public
 COPY --chown=sc:sc data ./seed
-COPY --from=gnss-web --chown=sc:sc /repo/public/gnss ./public/gnss
 COPY --from=deps --chown=sc:sc /app/public/vendor ./public/vendor
 
 EXPOSE 3000

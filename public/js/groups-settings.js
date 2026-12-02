@@ -1,5 +1,6 @@
 /**
- * 그룹 설정 탭: 그룹 추가/이름수정/삭제 + Station 검색으로 채널 멤버 관리
+ * 그룹 설정 탭.
+ * 지진 화면은 Station 검색으로 채널을 넣고, GNSS 화면은 관측소 코드 목록을 넣습니다.
  */
 (function () {
   const networkEl = document.getElementById('settingsNetwork');
@@ -20,6 +21,8 @@
   const statusEl = document.getElementById('settingsStatus');
 
   if (!searchBtn || !saveBtn || !editorListEl) return;
+
+  const gnssMode = window.APP_PRODUCT === 'gnss';
 
   /** @type {{ groups: Array<{id:string,name:string,members:Array}> }} */
   let draft = { groups: [] };
@@ -53,6 +56,7 @@
   }
 
   function memberKey(m) {
+    if (gnssMode) return String((m && m.station) || '').trim();
     return [m.network, m.station, AvailTime.locationLabel(m.location), m.channel].join('|');
   }
 
@@ -70,14 +74,18 @@
       groups: groups.map((g) => ({
         id: String(g.id || newGroupId()),
         name: String(g.name || g.id || '새 그룹').trim() || '새 그룹',
-        members: Array.isArray(g.members)
-          ? g.members.map((m) => ({
-              network: m.network,
-              station: m.station,
-              location: AvailTime.locationLabel(m.location),
-              channel: m.channel,
-            }))
-          : [],
+        members: gnssMode
+          ? (Array.isArray(g.stations) ? g.stations : [])
+              .map((code) => ({ station: String(code || '').trim() }))
+              .filter((m) => m.station)
+          : Array.isArray(g.members)
+            ? g.members.map((m) => ({
+                network: m.network,
+                station: m.station,
+                location: AvailTime.locationLabel(m.location),
+                channel: m.channel,
+              }))
+            : [],
       })),
     };
   }
@@ -136,12 +144,14 @@
   function renderMembersInto(wrap, group) {
     const members = group.members || [];
     if (members.length === 0) {
-      wrap.innerHTML = '<p class="no-data">등록된 채널이 없습니다. 위에서 검색해 추가하세요.</p>';
+      wrap.innerHTML = gnssMode
+        ? '<p class="no-data">등록된 관측소가 없습니다. 위에서 검색해 추가하세요.</p>'
+        : '<p class="no-data">등록된 채널이 없습니다. 위에서 검색해 추가하세요.</p>';
       return;
     }
     const rows = members
       .map((m, i) => {
-        const label = AvailTime.nslcLabel(m.network, m.station, m.location, m.channel);
+        const label = gnssMode ? m.station : AvailTime.nslcLabel(m.network, m.station, m.location, m.channel);
         const n = i + 1;
         return (
           `<div class="group-member-item" data-index="${i}" data-origin="${i}">` +
@@ -153,7 +163,9 @@
       })
       .join('');
     wrap.innerHTML =
-      '<p class="group-member-caption">채널 (NET.STA.LOC.CHA)</p>' +
+      (gnssMode
+        ? '<p class="group-member-caption">관측소</p>'
+        : '<p class="group-member-caption">채널 (NET.STA.LOC.CHA)</p>') +
       '<p class="hint group-member-hint">번호는 왼쪽 열의 위에서 아래로 이어집니다. 번호를 끌거나 방향키로 바꿀 수 있습니다.</p>' +
       '<div class="group-member-list">' +
       rows +
@@ -214,7 +226,7 @@
     });
     renumberMembers(list);
     setDirty(true);
-    setStatus('채널 순서를 바꿨습니다. 저장을 눌러 반영하세요.');
+    setStatus(gnssMode ? '관측소 순서를 바꿨습니다. 저장을 눌러 반영하세요.' : '채널 순서를 바꿨습니다. 저장을 눌러 반영하세요.');
   }
 
   function moveMemberBy(list, groupId, item, delta) {
@@ -435,7 +447,7 @@
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
       btn.dataset.groupTab = group.id;
       btn.innerHTML =
-        `${DomEscape.escapeHtml(group.name)} <span class="group-tab-avg">${(group.members || []).length}채널</span>`;
+        `${DomEscape.escapeHtml(group.name)} <span class="group-tab-avg">${(group.members || []).length}${gnssMode ? '국' : '채널'}</span>`;
       tabList.appendChild(btn);
     });
 
@@ -478,7 +490,7 @@
   function deleteGroup(groupId) {
     const g = getGroup(groupId);
     if (!g) return;
-    if (!window.confirm(`「${g.name}」 그룹을 삭제할까요? (채널 목록도 함께 삭제됩니다)`)) return;
+    if (!window.confirm(`「${g.name}」 그룹을 삭제할까요? (${gnssMode ? '관측소' : '채널'} 목록도 함께 삭제됩니다)`)) return;
     const idx = draft.groups.findIndex((x) => x.id === groupId);
     draft.groups = draft.groups.filter((x) => x.id !== groupId);
     const nextId =
@@ -503,8 +515,61 @@
     }
   }
 
+  async function searchGnssStations() {
+    showError(searchErrorEl, null);
+    inFlight = true;
+    searchBtn.disabled = true;
+    searchListEl.innerHTML = '<p class="hint">검색 중…</p>';
+    try {
+      const res = await fetch('/api/gnss/stations');
+      const text = await res.text();
+      if (!res.ok) {
+        const parsed = AppError.fromJsonBody(text, res.status);
+        throw new AppError(parsed.message || '관측소 목록을 불러오지 못했습니다.', {
+          status: res.status,
+          code: parsed.code || 'GNSS_STATIONS',
+        });
+      }
+      let data;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new AppError('관측소 목록 JSON이 올바르지 않습니다.', { status: res.status, code: 'INVALID_JSON' });
+      }
+      let stations = Array.isArray(data.stations)
+        ? data.stations.map((code) => String(code || '').trim()).filter(Boolean)
+        : [];
+      const query = (stationEl.value || '').trim().toUpperCase();
+      if (query) stations = stations.filter((code) => code.toUpperCase().includes(query));
+      if (stations.length === 0) {
+        searchListEl.innerHTML = '<p class="no-data">검색된 관측소가 없습니다.</p>';
+        return;
+      }
+      searchListEl.innerHTML = '';
+      stations.forEach((code, i) => {
+        const id = 'settings-st-' + i;
+        const div = document.createElement('div');
+        div.className = 'channel-item';
+        div.innerHTML =
+          `<input type="checkbox" id="${id}" data-station="${DomEscape.escapeAttr(code)}" />` +
+          `<label for="${id}">${DomEscape.escapeHtml(code)}</label>`;
+        searchListEl.appendChild(div);
+      });
+    } catch (e) {
+      searchListEl.innerHTML = '';
+      showError(searchErrorEl, e);
+    } finally {
+      inFlight = false;
+      searchBtn.disabled = false;
+    }
+  }
+
   async function searchChannels() {
     if (inFlight) return;
+    if (gnssMode) {
+      await searchGnssStations();
+      return;
+    }
     const network = (networkEl.value || '').trim();
     if (!network) {
       showError(searchErrorEl, new AppError('네트워크 코드를 입력하세요.', { status: 400, code: 'VALIDATION' }));
@@ -575,19 +640,22 @@
     }
     const checks = searchListEl.querySelectorAll('input[type="checkbox"]:checked');
     if (checks.length === 0) {
-      showError(errorEl, new AppError('추가할 채널을 선택하세요.', { status: 400, code: 'VALIDATION' }));
+      showError(errorEl, new AppError(gnssMode ? '추가할 관측소를 선택하세요.' : '추가할 채널을 선택하세요.', { status: 400, code: 'VALIDATION' }));
       return;
     }
     showError(errorEl, null);
     const seen = new Set(group.members.map(memberKey));
     let added = 0;
     checks.forEach((cb) => {
-      const m = {
-        network: cb.dataset.network || '',
-        station: cb.dataset.station || '',
-        location: AvailTime.locationLabel(cb.dataset.location),
-        channel: cb.dataset.channel || '',
-      };
+      const m = gnssMode
+        ? { station: (cb.dataset.station || '').trim() }
+        : {
+            network: cb.dataset.network || '',
+            station: cb.dataset.station || '',
+            location: AvailTime.locationLabel(cb.dataset.location),
+            channel: cb.dataset.channel || '',
+          };
+      if (gnssMode && !m.station) return;
       const k = memberKey(m);
       if (seen.has(k)) return;
       seen.add(k);
@@ -596,7 +664,11 @@
     });
     setDirty(true);
     renderAllGroups(groupId);
-    setStatus(added > 0 ? `${added}개 채널을 추가했습니다. 저장을 눌러 반영하세요.` : '이미 등록된 채널만 선택되었습니다.');
+    setStatus(
+      added > 0
+        ? `${added}개 ${gnssMode ? '관측소를' : '채널을'} 추가했습니다. 저장을 눌러 반영하세요.`
+        : `이미 등록된 ${gnssMode ? '관측소만' : '채널만'} 선택되었습니다.`
+    );
   }
 
   function removeMember(groupId, index) {
@@ -605,7 +677,7 @@
     group.members.splice(index, 1);
     setDirty(true);
     renderAllGroups(groupId);
-    setStatus('채널을 삭제했습니다. 저장을 눌러 반영하세요.');
+    setStatus(gnssMode ? '관측소를 삭제했습니다. 저장을 눌러 반영하세요.' : '채널을 삭제했습니다. 저장을 눌러 반영하세요.');
   }
 
   async function save() {
@@ -624,7 +696,16 @@
     saveBtn.disabled = true;
     setStatus('저장 중…');
     try {
-      const saved = await GroupsAPI.save(draft);
+      const payload = gnssMode
+        ? {
+            groups: draft.groups.map((g) => ({
+              id: g.id,
+              name: g.name,
+              stations: (g.members || []).map((m) => String(m.station || '').trim()).filter(Boolean),
+            })),
+          }
+        : draft;
+      const saved = await GroupsAPI.save(payload);
       ensureDraftShape(saved);
       setDirty(false);
       renderAllGroups();
@@ -700,6 +781,24 @@
     isDirty,
     confirmDiscardIfDirty,
   };
+
+  if (gnssMode) {
+    const searchTitle = document.getElementById('settings-search-title');
+    if (searchTitle) {
+      searchTitle.textContent = '관측소 목록에서 그룹에 추가';
+      const desc = searchTitle.parentElement && searchTitle.parentElement.querySelector('.step-desc');
+      if (desc) desc.textContent = '등록된 GNSS 관측소에서 골라 선택한 그룹에 넣습니다.';
+    }
+    const networkLabel = networkEl && networkEl.closest ? networkEl.closest('label') : null;
+    const channelLabel = channelEl && channelEl.closest ? channelEl.closest('label') : null;
+    if (networkLabel) networkLabel.hidden = true;
+    if (channelLabel) channelLabel.hidden = true;
+    if (stationEl) stationEl.placeholder = '코드 필터 (선택)';
+    searchBtn.textContent = '관측소 검색';
+    if (addSelectedBtn) addSelectedBtn.textContent = '선택 관측소 추가';
+    const hint = document.querySelector('.settings-select-actions .hint');
+    if (hint) hint.textContent = '검색 결과에서 관측소를 선택하세요.';
+  }
 
   reloadFromServer();
 })();

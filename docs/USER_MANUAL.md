@@ -3,25 +3,25 @@
 지진파(FDSNWS)와 GNSS 수신율을 **한 웹 앱**에서 전환해 쓰는 방법을 적습니다.  
 설치, 환경 변수, 실행, 화면 사용, 자주 막히는 지점까지 이 문서가 기준입니다.
 
-관련 요약은 [README.md](../README.md), 구성도는 [ARCHITECTURE.md](./ARCHITECTURE.md), GNSS API 세부 경로는 [gnss/server/README.md](../gnss/server/README.md)에 있습니다.
+관련 요약은 [README.md](../README.md), 구성도는 [ARCHITECTURE.md](./ARCHITECTURE.md)에 있습니다.
 
 ---
 
 ## 1. 화면이 나뉘는 방식
 
-상단의 **지진(FDSNWS)** / **GNSS** 로 옮깁니다. 주소는 서로 다릅니다.
+상단의 **지진/공중음파** / **GNSS** 로 옮깁니다. 두 화면은 같은 `public/index.html`이고, 주소로 구분합니다.
 
 | 메뉴 | 주소 | 데이터 |
 |------|------|--------|
-| 지진(FDSNWS) | `http://localhost:3000/?useProxy=1` | SeisComP FDSNWS Station / Availability |
+| 지진/공중음파 | `http://localhost:3000/?useProxy=1` | SeisComP FDSNWS Station / Availability |
 | GNSS | `http://localhost:3000/gnss/` | InfluxDB에 이미 저장된 시간별 수신율 |
 
 `useProxy=1`은 지진 화면만 해당합니다. 브라우저가 FDSNWS를 직접 부르지 않고, Node가 `/api/fdsnws/...` 를 `FDSNWS_TARGET`으로 넘깁니다. GNSS 화면은 이 쿼리가 없어도 됩니다.
 
 두 기능의 그룹 파일은 따로입니다.
 
-- 지진 채널 그룹: `data/station-groups.json`
-- GNSS 관측소 그룹: `gnss/server/data/station-groups.json`
+- 설정, 지진 채널 그룹, GNSS 관측소 그룹: `data/app.db`
+- 첫 실행 때 기존 JSON이 있으면 그 내용을 DB로 한 번 가져옵니다. 지진은 `data/station-groups.json`, GNSS는 `data/gnss-station-groups.json`
 
 GNSS는 수신율을 다시 계산하지 않습니다. 적재 스크립트와 measurement도 이 앱이 바꾸지 않습니다. 한 점 `Data_availability,station=HDBG value=100.00` 은 그 UTC 정시부터 다음 정시까지의 저장 퍼센트이고, `100.00`은 100%입니다.
 
@@ -31,11 +31,10 @@ GNSS는 수신율을 다시 계산하지 않습니다. 적재 스크립트와 me
 
 | 항목 | 로컬 실행 | Docker |
 |------|-----------|--------|
-| Node.js 18 이상, npm | 필요 | 이미지 안에서 처리 |
-| Python 3.11 이상 (`fastapi`, `uvicorn`, `httpx`) | GNSS API에 필요 | `gnss-api` 이미지가 Python 3.12 |
+| Node.js 22.5 이상, npm | 웹, GNSS 조회, 설정 DB | 이미지 안에서 처리 |
 | Docker Engine + Compose v2 | 선택 | 필요 |
 | SeisComP FDSNWS | 지진 조회 시 앱 서버에서 도달 | 컨테이너에서 도달하는 주소 |
-| InfluxDB 1.x (기본 1.11, 포트 8086) | GNSS 조회 시 API 프로세스에서 도달 | `gnss-api` 컨테이너에서 도달 |
+| InfluxDB 1.x (기본 1.11, 포트 8086) | GNSS 조회 시 Node에서 도달 | `app` 컨테이너에서 도달 |
 
 브라우저에서 InfluxDB나 FDSNWS로 직접 붙지 않습니다.
 
@@ -58,26 +57,27 @@ copy .env.example .env
 |------|------|------|
 | `PORT` | `3000` | 웹 포트 |
 | `HOST` | `0.0.0.0` | 바인드 주소 |
-| `FDSNWS_TARGET` | `http://172.31.100.205:8080` | FDSNWS 원점. 끝의 `/`는 빼도 됩니다 |
+| `FDSNWS_TARGET` | `http://fdsn.example:8080` | FDSNWS 원점. 끝의 `/`는 빼도 됩니다. 예시는 자리 표시이고, 실제 서버 주소로 바꿉니다 |
 | `FDSNWS_AVAILABILITY_PATH` | `fdsnws/availability/1` | Availability 경로 |
 | `FDSNWS_STATION_PATH` | `fdsnws/station/1` | Station 경로 |
 | `AVAILABILITY_MERGE` | `quality,samplerate,overlap` | 비우면 `merge`를 보내지 않음 |
-| `STATION_NODATA` | `204` | 결과 없음 코드. `204` 또는 `404` |
+| `STATION_NODATA` | `204` | 결과가 없을 때 FDSN이 돌려주는 코드. `204`(내용 없음) 또는 `404`(찾을 수 없음) |
 | `DEFAULT_RANGE_DAYS` | `7` | 지진 화면 기본 기간(일) |
 | `PAGE_SIZE` | `20` | 채널 목록 페이지 크기 |
-| `PROXY_TIMEOUT_MS` | `120000` | FDSN·GNSS 프록시 제한 시간(ms) |
-| `STATION_GROUPS_PATH` | `data/station-groups.json` | 지진 그룹 파일 |
+| `PROXY_TIMEOUT_MS` | `120000` | FDSN 프록시 제한 시간(ms) |
+| `APP_DB_PATH` | `data/app.db` | 설정과 그룹 SQLite |
+| `STATION_GROUPS_PATH` | `data/station-groups.json` | 첫 이관에만 읽는 지진 그룹 JSON |
+| `GNSS_GROUPS_PATH` | `data/gnss-station-groups.json` | 첫 이관에만 읽는 GNSS 그룹 JSON |
 | `LOG_LEVEL` | `info` | `error` `warn` `info` `http` `debug` |
 | `LOG_DIR` | `logs` | 로그 디렉터리 |
 | `CORS_ORIGIN` | `*` | 운영에서는 실제 출처 하나 |
 | `SECURITY_HEADERS_ENABLED` | `true` | 보안 헤더 |
-| `GNSS_API_URL` | `http://127.0.0.1:8000` | GNSS FastAPI. 브라우저 `/api/gnss` 가 이 주소의 `/api`로 전달됩니다. 내부 구간이며 HTTP가 기본입니다 |
 | `SSL_CERT_FILE` | 없음 | 공개 입구 인증서. `SSL_KEY_FILE`과 함께 있으면 HTTPS |
 | `SSL_KEY_FILE` | 없음 | 공개 입구 개인키. git에 올리지 않습니다 |
 
-`index.html`을 줄 때 `window.__APP_CONFIG__`에 FDSN 주소와 경로를 넣습니다.
+`index.html`을 줄 때 `window.__APP_CONFIG__`에 DB의 FDSN 주소와 화면 기본값을 넣습니다. FDSN·Influx·화면 값은 DB가 비어 있을 때만 `.env`에서 복사되고, 그 다음부터는 헤더의 기본 설정이 우선합니다.
 
-Docker Compose의 `app` 서비스는 `GNSS_API_URL`을 `http://gnss-api:8000`으로 덮어씁니다. 컨테이너 안의 Node가 `127.0.0.1:8000`을 보면 GNSS API가 아닙니다. Node에서 uvicorn으로 가는 이 구간은 HTTP입니다. 브라우저가 보는 암호화는 Node 입구의 HTTPS입니다.
+브라우저가 보는 암호화는 Node 입구의 HTTPS입니다. GNSS와 지진 조회는 그 입구 뒤의 같은 프로세스가 처리합니다.
 
 ### 3.3 HTTPS
 
@@ -103,13 +103,13 @@ SSL_KEY_FILE=certs/dev.key
 
 HTTPS 페이지에서 지진 조회는 `?useProxy=1`이 있어야 합니다. 없으면 브라우저가 HTTP FDSNWS로 직접 가서 섞인 내용으로 막힐 수 있습니다. GNSS 화면은 `/api/gnss`로 같은 출처를 씁니다.
 
-### 3.2 GNSS FastAPI (Influx 읽기)
+### 3.2 Influx (GNSS 읽기)
 
-저장소 루트 `.env`에 적습니다. GNSS FastAPI가 시작할 때 같은 파일을 읽고, Docker Compose의 `gnss-api`도 `env_file: .env`로 받습니다. `gnss/server/.env`가 있으면 그다음으로 읽습니다. 이미 셸에 있는 값은 `.env`보다 우선합니다. `INFLUX_USER`와 `INFLUX_PASSWORD`는 둘 다 비어 있지 않을 때만 기본 인증을 붙입니다.
+같은 `.env`에 적습니다. `data/app.db`에 Influx 설정이 생기면 그 값이 우선합니다. 비밀번호는 기본 설정 화면에만 저장되고 조회 응답에는 `passwordSet`만 나갑니다. `INFLUX_USER`와 `INFLUX_PASSWORD`는 둘 다 비어 있지 않을 때만 기본 인증을 붙입니다.
 
 | 변수 | 기본 | 의미 |
 |------|------|------|
-| `INFLUX_URL` | `http://210.98.8.98:8086` | InfluxDB 1.x |
+| `INFLUX_URL` | `http://influx.example:8086` | InfluxDB 1.x. 예시는 자리 표시이고, 실제 서버 주소로 바꿉니다 |
 | `INFLUX_DATABASE` | `telegraf` | DB. `INFLUX_DB`도 같은 값 |
 | `INFLUX_MEASUREMENT` | `Data_availability` | measurement |
 | `AVAILABILITY_THRESHOLD` | `99` | 차트에서 완전으로 볼 저장값 하한 |
@@ -131,33 +131,32 @@ HTTPS 페이지에서 지진 조회는 `?useProxy=1`이 있어야 합니다. 없
 cd D:\dev\Data_Availability
 copy .env.example .env
 npm install
-npm run build:gnss
 ```
 
-- `npm install`은 `public/vendor/apexcharts.min.js`를 복사합니다. 지진 차트에 필요합니다.
-- `npm run build:gnss`는 `gnss/web`을 설치한 뒤 `public/gnss/`를 만듭니다. 이 폴더는 git에 없습니다. 클론한 뒤 빌드하지 않으면 `/gnss/`가 비어 있습니다.
+- `npm install`은 `public/vendor/apexcharts.min.js`를 복사합니다. 지진 차트와 GNSS 차트가 이 파일을 사용합니다.
+- GNSS 화면은 `/gnss/`에서 지진 화면과 같은 `public/index.html`을 엽니다. 별도 빌드가 없습니다.
 
-화면 소스만 고친 뒤에는 `gnss/web`에서 `npm run build`를 다시 실행합니다.
+### 4.2 웹과 GNSS
 
-### 4.2 GNSS API 의존성
-
-```powershell
-cd D:\dev\Data_Availability
-python -m pip install -r gnss/server/requirements.txt
-```
-
-스키마는 `http://127.0.0.1:8000/docs` 입니다. GNSS API만 따로 띄울 때는 `npm run start:gnss` 입니다.
-
-### 4.3 웹과 GNSS API
-
-저장소 루트에서 한 번에 띄웁니다.
+저장소 루트에서 띄웁니다.
 
 ```powershell
 cd D:\dev\Data_Availability
 npm start
 ```
 
-`npm start`는 Node 웹(`3000`)과 GNSS FastAPI(`8000`)를 함께 실행합니다. 웹만 필요하면 `npm run start:web` 입니다. 기본 주소는 `http://localhost:3000` 입니다. 로그는 `logs/` 입니다.
+`npm start`는 Node 하나(`3000`)에서 지진 화면과 GNSS API를 함께 실행합니다. 기본 주소는 `http://localhost:3000` 입니다. 로그는 `logs/` 입니다.
+
+헤더 우측 톱니의 **기본 설정**은 `data/app.db`에 저장합니다. DB가 비어 있을 때만 `.env`를 한 번 복사합니다. 그 초기 URL은 자리 표시입니다. 지진/공중음파 FDSNWS는 `http://fdsn.example:8080`, GNSS InfluxDB는 `http://influx.example:8086`입니다. 조회 전에 실제 주소로 바꿉니다.
+
+지진/공중음파 탭의 **Station nodata**는 조회 결과가 없을 때 FDSN이 보내는 HTTP 코드입니다.
+
+| 값 | 화면 문구 | 의미 |
+|----|-----------|------|
+| `204` | 204 (내용 없음) | 본문 없이 결과 없음 |
+| `404` | 404 (찾을 수 없음) | 찾을 수 없음으로 결과 없음 |
+
+앱은 둘 다 전 구간 Gap으로 봅니다.
 
 중지할 때는 그 터미널에서 Ctrl+C 합니다.
 
@@ -172,19 +171,17 @@ copy .env.example .env
 docker compose up --build -d
 ```
 
-이미지 빌드가 GNSS 화면을 `public/gnss`에 넣으므로, 로컬에서 `npm run build:gnss`를 하지 않아도 됩니다.
+이미지에 `public/` 정적 화면이 포함됩니다. `/`와 `/gnss/`가 그 화면을 씁니다. 로컬에서 화면을 따로 빌드하지 않습니다.
 
 | 서비스 | 역할 | 밖에서 여는 포트 |
 |--------|------|------------------|
-| `app` | Node. 지진 화면, `/gnss/` 정적 파일, `/api/gnss` 프록시 | `3000` (`PORT`로 변경) |
-| `gnss-api` | FastAPI. 컨테이너 안에서만 8000 | 없음 |
+| `app` | Node. 지진 화면, GNSS 화면, `/api/gnss`, 설정 DB | `3000` (`PORT`로 변경) |
 
 `FDSNWS_TARGET`과 `INFLUX_URL`은 **컨테이너가 도달하는 주소**여야 합니다. 호스트의 `127.0.0.1`은 컨테이너 자신을 가리킵니다.
 
 볼륨:
 
-- `app-data` → 지진 그룹 `data/station-groups.json`. 파일이 없으면 이미지에 넣은 초기 그룹을 복사합니다.
-- `gnss-data` → GNSS 그룹 `/app/data/station-groups.json`. 파일이 없으면 이미지에 넣은 초기 그룹을 복사합니다.
+- `app-data` → `data/app.db`. 볼륨에 DB가 없고 그룹 JSON만 있으면 첫 기동 때 그 JSON을 DB로 가져옵니다. 이미지의 시드 JSON은 볼륨에 파일이 없을 때만 복사됩니다.
 - `app-logs` → Node 로그
 
 열기:
@@ -192,7 +189,7 @@ docker compose up --build -d
 - 지진: `http://localhost:3000/?useProxy=1` (`SSL_CERT_FILE`이 있으면 `https://`)
 - GNSS: `http://localhost:3000/gnss/`
 
-HTTPS를 쓰려면 `.env`에 `SSL_CERT_FILE`과 `SSL_KEY_FILE`을 넣고, 그 파일이 호스트 `./certs`에 있게 합니다. 컨테이너 안 경로는 `/home/sc/DA/certs/...` 가 아니라 작업 디렉터리 기준 `certs/파일명` 입니다. GNSS API는 컨테이너 네트워크의 `http://gnss-api:8000`으로 남습니다.
+HTTPS를 쓰려면 `.env`에 `SSL_CERT_FILE`과 `SSL_KEY_FILE`을 넣고, 그 파일이 호스트 `./certs`에 있게 합니다. 컨테이너 안 경로는 `/home/sc/DA/certs/...` 가 아니라 작업 디렉터리 기준 `certs/파일명` 입니다. GNSS 조회도 같은 Node 프로세스가 InfluxDB로 나갑니다.
 
 ```powershell
 docker compose down
@@ -246,7 +243,7 @@ timespan이 요청 기간 밖으로 나가면 앱이 그 기간으로 자릅니�
 4. 그룹 탭에서 목록을 확인하고, 필요하면 개별 **삭제**
 5. **그룹 설정 저장**
 
-그룹 탭을 바꾸면 「추가할 그룹」도 그 탭을 따라갑니다. 저장 파일은 `data/station-groups.json` 입니다.
+그룹 탭을 바꾸면 「추가할 그룹」도 그 탭을 따라갑니다. 저장은 `data/app.db`의 지진 그룹 문서입니다.
 
 ### 6.3 분기 수신율
 
@@ -287,15 +284,15 @@ timespan이 요청 기간 밖으로 나가면 앱이 그 기간으로 자릅니�
 
 - 제목은 분기이면 **그룹 평균 분기 수신율**, 1–12월이면 **그룹 평균 연간 수신율**, 그 밖에는 **그룹 평균 수신율**입니다.
 - 열은 월과 마지막 열 `Q1`–`Q4`, `전체`, 또는 `구간`입니다.
-- 첫 데이터 행은 **평균**입니다. 각 관측소 칸은 그 구간에 겹치는 **저장값의 시간 가중 평균**입니다. 점이 없는 시간은 빼며, 0으로 채우지 않습니다. 평균 행은 관측소 칸의 평균입니다. 값이 없으면 `—` 입니다.
+- 첫 데이터 행은 **평균**입니다. 각 관측소 칸은 그 달 1일 0시부터 다음 달 1일 0시까지, 또는 기간 열이면 그 기간 전체의 **시간 가중 평균**입니다. 12월은 12월 1일부터 31일까지입니다. 점이 없거나 저장값이 0인 시간은 0입니다. 평균 행은 관측소 칸의 평균입니다. 값이 없으면 `—` 입니다.
 - 숫자는 소수점 둘째 자리입니다.
 
-차트는 지진 화면의 막대 차트와 다릅니다. 모두 시간 범위 막대입니다.
+차트는 시간 범위 막대이고, 지진 가용성 차트와 같은 범례를 씁니다.
 
 - 평균 칸: 제목이 `그룹명 · 2026 Q4 가용성` 또는 `그룹명 · 2026 전체 가용성` 형태입니다. 여러 그룹을 골랐으면 이름을 `, `로 잇습니다. 선택된 그룹이 없으면 `전체`입니다.
 - 관측소 칸: `HDBG · 10월 가용성`처럼 관측소와 열 이름입니다.
 - **관측소별 차트**: 조회한 구간 전체이고 제목은 **가용성 차트**입니다.
-- 색은 **완전**(저장값이 임계값 이상, 기본 99), **부분**(0보다 크고 임계값 미만), **Gap**(그 구간에 0보다 큰 저장값이 없음. 기록이 없거나 저장값이 0)입니다.
+- 녹색 **가용 구간**은 저장값이 0보다 큰 시간입니다. 빨간색 **Gap (비가용)**은 저장값이 0이거나 그 구간에 점이 없는 시간입니다. 조회한 달의 빈 시간도 Gap입니다. GNSS에는 비운영 구간을 그리지 않습니다.
 - 막대를 누르면 그 관측소의 갭 목록이 모달 아래에 열립니다. Esc 또는 닫기로 모달을 닫습니다.
 - X축은 UTC `YYYY-MM-DD HH:mm` 입니다. 툴바에서 확대, 이동, 초기화, 이미지 저장을 할 수 있습니다.
 
@@ -321,7 +318,7 @@ timespan이 요청 기간 밖으로 나가면 앱이 그 기간으로 자릅니�
 4. **그룹 이름**을 고치거나, 행의 **삭제**, **그룹 삭제**를 합니다.
 5. **그룹 설정 저장**을 누릅니다. 저장 전에는 버튼에 `*`가 붙습니다. **다시 불러오기**는 서버 내용으로 되돌립니다.
 
-저장은 `gnss/server/data/station-groups.json` 입니다. Docker에서는 `gnss-data` 볼륨의 `/app/data/station-groups.json` 입니다.
+저장은 `data/app.db`의 GNSS 그룹 문서입니다. Docker에서는 `app-data` 볼륨의 같은 파일입니다.
 
 같은 공백을 주소로 받으려면 [8. 공백과 그룹 URL](#8-공백과-그룹-url)을 봅니다.
 
@@ -351,13 +348,13 @@ http://localhost:3000/api/gaps?product=gnss&start=2026-10-27T00:00:00Z&end=2026-
 
 `GET /api/groups?product=fdsn` 또는 `product=gnss`는 `{ "product", "groups": [{ "id", "name", "count" }] }`입니다. 지진/공중음파의 `count`는 채널 수, GNSS의 `count`는 관측소 수입니다. `format=csv` 헤더는 `id,name,count`입니다. `format=text`는 그 세 열을 탭으로 구분합니다. 그룹을 저장하는 기존 주소는 그대로입니다.
 
-인증은 없습니다. Node가 떠 있어야 하고, GNSS는 FastAPI(`GNSS_API_URL`)도 떠 있어야 합니다. 지진/공중음파는 서버가 FDSNWS를 조회합니다.
+인증은 없습니다. Node가 떠 있어야 합니다. 지진/공중음파는 서버가 FDSNWS를 조회하고, GNSS는 같은 서버가 InfluxDB를 조회합니다.
 
 수신율 표는 `GET /api/rates`입니다. `product`, `year`, `period`는 공백과 같습니다. `group`은 쉼표로 여러 id를 붙일 수 있고, 한 요청은 8개까지입니다. 공백 URL의 `group`은 하나입니다. GNSS만 `start`+`end` 또는 `sta`를 대신 쓸 수 있고, 두 방식을 같이 보내면 400입니다.
 
 `lang`은 수신율 API에도 같습니다. 생략하거나 `en`이면 열 이름, 파일 이름, 차트 글자, 오류 문구가 영문입니다. `ko`면 한글입니다. `lang=english`와 `lang=korean`도 받습니다. 그 밖은 400입니다.
 
-`format`을 생략하거나 `json`이면 표입니다. 영문 `columns`는 `Jul`, `Aug`, `Sep`, `Q3` 또는 `All`이고, 한글은 `7월`, `8월`, `9월`, `Q3` 또는 `전체`입니다. `groups[]`는 `id`, `name`, `groupAverage`, `average`, `stations[]`의 `station`과 `cells`입니다. 지진 관측소 키는 화면과 같이 `NET.STA`입니다. 월 칸은 그 관측소 채널 수신율의 평균이고, 그룹 평균은 관측소 기간 수신율의 평균입니다. GNSS 칸은 저장값의 시간 가중 평균입니다. 수신율 0%는 평균에 포함되고, 기록이 없는 시간은 빠집니다. 화면 숫자는 소수점 둘째 자리입니다.
+`format`을 생략하거나 `json`이면 표입니다. 영문 `columns`는 `Jul`, `Aug`, `Sep`, `Q3` 또는 `All`이고, 한글은 `7월`, `8월`, `9월`, `Q3` 또는 `전체`입니다. `groups[]`는 `id`, `name`, `groupAverage`, `average`, `stations[]`의 `station`과 `cells`입니다. 지진 관측소 키는 화면과 같이 `NET.STA`입니다. 월 칸은 그 관측소 채널 수신율의 평균이고, 그룹 평균은 관측소 기간 수신율의 평균입니다. GNSS 칸은 그 열의 전체 시간(월이면 1일부터 말일)을 분모로 한 시간 가중 평균입니다. 저장값 0과 기록이 없는 시간은 0입니다. 화면 숫자는 소수점 둘째 자리입니다.
 
 `format=csv` 영문 헤더는 `Group,Station`과 월 열, 기간 열입니다. 한글은 `그룹,관측소`입니다. 관측소 행 앞에 평균 행이 있습니다. 영문은 `Average`, 한글은 `평균`입니다. `format=text`는 그 표와 같은 열을 탭으로 구분한 `text/plain`입니다. `txt`도 같습니다. `format=xls`는 화면 다운로드와 같은 SpreadsheetML입니다. 영문 지진 파일은 `quarterly-availability_연도_Q.xls`, GNSS는 `gnss-availability_연도_Q.xls`입니다. 한글은 `분기수신율_연도_Q.xls`, `GNSS수신율_연도_Q.xls`입니다.
 
@@ -380,14 +377,14 @@ http://localhost:3000/?tab=api
 
 ## 9. 자주 막히는 경우
 
-**`/gnss/` 가 없거나 「GNSS 화면이 아직 빌드되지 않았습니다」**  
-`public/gnss/index.html`이 없습니다. 저장소 루트에서 `npm run build:gnss` 를 실행합니다. Docker는 이미지를 다시 빌드합니다(`docker compose up --build -d`).
+**`/gnss/` 가 없거나 화면 파일이 없다**  
+`public/index.html`이 배포에 포함됐는지 확인합니다. Docker는 이미지를 다시 빌드합니다(`docker compose up --build -d`).
 
 **GNSS 조회가 「GNSS API에 연결할 수 없습니다」**  
-`gnss/server`의 uvicorn이 `127.0.0.1:8000`에서 떠 있는지 확인합니다. Node `.env`의 `GNSS_API_URL`이 그 주소와 같아야 합니다. Docker에서는 Compose가 `http://gnss-api:8000`을 넣으므로, `.env`의 `127.0.0.1:8000`이 컨테이너 Node에 적용되지 않습니다. `gnss-api` 컨테이너가 떠 있는지도 봅니다.
+Node 프로세스가 떠 있는지 확인합니다. GNSS 조회는 별도 포트가 없고 `/api/gnss`로 같은 서버에 있습니다. 기본 설정의 Influx 주소가 화면에서 저장한 값인지 확인합니다.
 
 **GNSS API는 떠 있는데 502, 본문에 `InfluxDB query failed` 또는 `InfluxDB returned HTTP`**  
-`INFLUX_URL`의 8086에 **API를 띄운 쪽**에서 접속되는지 확인합니다. 로컬 uvicorn이면 PC에서, Docker이면 `gnss-api` 컨테이너에서입니다. 인증을 쓸 때는 사용자와 비밀번호를 **둘 다** 넣습니다. 한쪽만 있으면 인증 헤더를 보내지 않습니다. 이 앱은 Influx에 쓰지 않습니다.
+`INFLUX_URL`의 8086에 Node가 접속되는지 확인합니다. 로컬이면 PC에서, Docker이면 `app` 컨테이너에서입니다. 인증을 쓸 때는 사용자와 비밀번호를 **둘 다** 넣습니다. 한쪽만 있으면 인증 헤더를 보내지 않습니다. 이 앱은 Influx에 쓰지 않습니다. DB에 값이 있으면 `.env`를 바꿔도 화면 값이 우선합니다.
 
 **지진 채널 목록이 비거나 프록시 502**  
 주소에 `?useProxy=1`이 있는지 확인합니다. 없으면 브라우저가 `FDSNWS_TARGET`으로 직접 가서 CORS에 막힐 수 있습니다. `FDSNWS_TARGET`은 Node(Docker면 `app` 컨테이너)가 여는 주소여야 합니다. 경로 기본값은 `fdsnws/availability/1`, `fdsnws/station/1` 입니다. `fdsnws/ext/availability`는 구표기입니다.
@@ -396,13 +393,13 @@ http://localhost:3000/?tab=api
 `public/vendor/apexcharts.min.js`가 있는지 봅니다. 없으면 저장소 루트에서 `npm install` 또는 `npm run copy:vendor`.
 
 **그룹을 바꿨는데 조회에 반영되지 않음**  
-해당 화면에서 **저장**한 뒤 다시 조회합니다. 지진 그룹과 GNSS 그룹은 다른 파일입니다.
+해당 화면에서 **저장**한 뒤 다시 조회합니다. 지진 그룹과 GNSS 그룹은 같은 DB의 다른 문서입니다.
 
 **3000 포트가 이미 사용 중**  
 이전에 띄운 `npm start`가 남아 있으면 코드가 바뀌어도 옛 프로세스가 응답합니다. 그 프로세스를 끝낸 뒤 다시 `npm start` 합니다. 포트는 `.env`의 `PORT`로 바꿉니다.
 
 **Docker 볼륨에 그룹이 비어 보임**  
-`app-data`, `gnss-data`가 이미지 안의 초기 파일을 가립니다. 두 볼륨 모두 그룹 파일이 없을 때만 이미지에 넣은 `station-groups.json`을 복사합니다. 이미 빈 파일이 저장돼 있으면 그 파일을 유지합니다.
+`app-data`가 이미지 안의 초기 JSON을 가립니다. 볼륨에 그룹 JSON이 없을 때만 이미지의 `station-groups.json`을 복사하고, DB가 없으면 그 파일을 한 번 가져옵니다. 이미 DB가 있으면 그 DB를 유지합니다.
 
 ---
 
@@ -410,4 +407,4 @@ http://localhost:3000/?tab=api
 
 - [README.md](../README.md) — 폴더, 짧은 실행 명령, 보안 메모
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — 구성도
-- [gnss/server/README.md](../gnss/server/README.md) — Influx 조회 API
+- 헤더의 기본 설정 — FDSN, Influx, 화면 기본값. 저장 위치는 `data/app.db`

@@ -4,7 +4,7 @@
 const http = require('http');
 const https = require('https');
 const config = require('./config');
-const stationGroups = require('./station-groups');
+const stationGroups = require('./groups');
 const { readLang, say } = require('./api-text');
 require('../public/js/core/time.js');
 const FdsnBatch = require('../public/js/fdsn-batch.js');
@@ -267,16 +267,13 @@ function requestText(url) {
 }
 
 async function fetchGnss(url) {
-  const response = await requestText(typeof url === 'string' ? new URL(url) : url);
-  let body = null;
-  if (response.text) {
-    try {
-      body = JSON.parse(response.text);
-    } catch {
-      body = null;
-    }
-  }
-  return { status: response.status, body };
+  const target = typeof url === 'string' ? new URL(url, 'http://127.0.0.1') : url;
+  const result = await require('./api').dispatch({
+    method: 'GET',
+    path: target.pathname,
+    search: target.search || '',
+  });
+  return { status: result.status, body: result.json };
 }
 
 async function loadFdsnEntries(members, startMs, endMs, fetchText, lang = 'en') {
@@ -356,7 +353,7 @@ function findFdsnGroup(id, readGroups) {
 }
 
 async function gnssGroups(fetchJson, lang = 'en') {
-  const response = await fetchJson(`${config.gnssApiUrl}/api/station-groups`);
+  const response = await fetchJson('http://127.0.0.1/api/station-groups');
   if (response.status < 200 || response.status >= 300 || !response.body) {
     const error = new Error(say(lang, 'gnssGroups'));
     error.status = response.status >= 400 && response.status < 600 ? response.status : 502;
@@ -376,7 +373,7 @@ async function gnssGaps(params, fetchJson, lang = 'en') {
     const value = params.get(key);
     if (value) query.set(key, value);
   }
-  const response = await fetchJson(`${config.gnssApiUrl}/api/availability/gaps?${query}`);
+  const response = await fetchJson(`http://127.0.0.1/api/availability/gaps?${query}`);
   if (response.status < 200 || response.status >= 300 || !response.body) {
     const detail = response.body && response.body.detail ? String(response.body.detail) : say(lang, 'gnssGaps');
     const error = new Error(detail);

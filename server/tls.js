@@ -1,6 +1,6 @@
 /**
  * 공개 Node 입구의 TLS. 인증서와 키를 둘 다 주면 HTTPS, 둘 다 없으면 HTTP.
- * GNSS FastAPI로의 프록시는 이 모듈과 별개로 GNSS_API_URL 프로토콜을 따른다.
+ * GNSS 조회는 같은 Node 프로세스에서 InfluxDB로 나갑니다.
  */
 const fs = require('fs');
 const http = require('http');

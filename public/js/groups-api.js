@@ -1,11 +1,18 @@
 /**
- * /api/station-groups 클라이언트
+ * 그룹 설정 클라이언트. GNSS 화면은 /api/gnss/station-groups 를 씁니다.
  */
+window.APP_PRODUCT =
+  window.location.pathname === '/gnss' || window.location.pathname.indexOf('/gnss/') === 0 ? 'gnss' : 'fdsn';
+
+function groupsEndpoint() {
+  return window.APP_PRODUCT === 'gnss' ? '/api/gnss/station-groups' : '/api/station-groups';
+}
+
 const GroupsAPI = {
   async load() {
     let res;
     try {
-      res = await fetch('/api/station-groups');
+      res = await fetch(groupsEndpoint());
     } catch (e) {
       throw new AppError(`그룹 설정: 네트워크 오류 (${e && e.message ? e.message : '연결 실패'})`, {
         status: 0,
@@ -35,7 +42,7 @@ const GroupsAPI = {
   async save(doc) {
     let res;
     try {
-      res = await fetch('/api/station-groups', {
+      res = await fetch(groupsEndpoint(), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
         body: JSON.stringify(doc),
